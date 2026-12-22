@@ -12,6 +12,9 @@
 #include <sys/stat.h>
 #include <orbis/libkernel.h>
 
+/* Orbis declares sceKernelStat; prototype here matches SDK (struct stat *). */
+int sceKernelStat(const char *path, struct stat *sb);
+
 #define POSTER_SLOTS      48
 #define POSTER_W          300
 #define POSTER_H          450
@@ -170,9 +173,9 @@ static void prune_cache(void) {
                     char path[192];
                     snprintf(path, sizeof(path), "%s/%s", KC_CACHE_DIR, de->d_name);
                     memset(&st, 0, sizeof(st));
-                    if (stat(path, &st) == 0) {
+                    if (sceKernelStat(path, &st) == 0) {
                         snprintf(names[count], sizeof(names[count]), "%s", de->d_name);
-                        mtimes[count] = (uint64_t)st.st_mtime;
+                        mtimes[count] = (uint64_t)st.st_mtim.tv_sec;
                         used[count] = 0;
                         count++;
                     } else {
@@ -378,4 +381,3 @@ int poster_draw(Gfx *g, int x, int y, int w, int h, const char *url) {
         gfx_image(g, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, s->px, s->w, s->h, s->id);
     }
     return 1;
-}
