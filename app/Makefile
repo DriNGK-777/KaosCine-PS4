@@ -69,6 +69,11 @@ CFLAGS      := --target=x86_64-pc-freebsd12-elf -O2 -fno-strict-aliasing \
                -isystem $(BEARSSL)/include \
                -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include
 CXXFLAGS    := $(CFLAGS) -isystem $(TOOLCHAIN)/include/c++/v1
+ifeq ($(IME_NATIVE),1)
+CFLAGS      += -DKC_USE_NATIVE_IME
+CXXFLAGS    += -DKC_USE_NATIVE_IME
+LIBS        += -lSceImeDialog
+endif
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr \
                -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
 
