@@ -1,4 +1,4 @@
-// KaosCine data model, limits and on-disk paths. Pure C, no PS4 headers.
+﻿// KaosCine data model, limits and on-disk paths. Pure C, no PS4 headers.
 #ifndef KC_MODEL_H
 #define KC_MODEL_H
 
@@ -13,6 +13,7 @@
 #define KC_MAX_RESOURCES 8
 #define KC_MAX_IDPREFIX 8
 #define KC_URL_MAX 512
+#define KC_STREAM_URL_MAX 1280
 #define KC_NAME_MAX 96
 #define KC_VER_MAX 32
 #define KC_ID_MAX 128
@@ -57,15 +58,15 @@ typedef struct {
 } kc_resource_t;
 
 typedef struct {
-    char id[64];
+    char id[KC_ID_MAX];
     char name[KC_NAME_MAX];
     char version[KC_VER_MAX];
     char base[KC_URL_MAX];
-    kc_resource_t resources[KC_MAX_RESOURCES];
-    int nresources;
-    kc_catalog_t catalogs[KC_MAX_CATALOGS];
-    int ncatalogs;
     uint32_t types;
+    int ncatalogs;
+    kc_catalog_t catalogs[KC_MAX_CATALOGS];
+    int nresources;
+    kc_resource_t resources[KC_MAX_RESOURCES];
     char idPrefixes[KC_MAX_IDPREFIX][32];
     int nidPrefixes;
 } kc_manifest_t;
@@ -101,7 +102,8 @@ typedef struct {
     char name[KC_NAME_MAX];
     char title[KC_ID_MAX];
     char description[160];
-    char url[KC_URL_MAX];
+    char url[KC_STREAM_URL_MAX];
+    char headers[384]; /* urlopt key=value&... (Referer/User-Agent/Origin/Cookie) */
     int addonIdx;
 } kc_stream_t;
 

@@ -8,6 +8,7 @@
 #include "kc_json.h"
 #include "kc_addons.h"
 #include "posters.h"
+#include "kc_library.h"
 #include "httpd.h"
 #include "httpd_channels.h"
 #include "epg.h"
@@ -269,6 +270,7 @@ typedef enum {
     KC_TAB_SERIES,
     KC_TAB_LIVE,
     KC_TAB_SEARCH,
+    KC_TAB_LIBRARY,
     KC_TAB_ADDONS,
     KC_TAB_COUNT
 } KcTab;
@@ -282,7 +284,7 @@ typedef enum {
 static struct {
     KcTab tab;
     int focus;      /* 0 content, 1 sidebar */
-    int sideSel;    /* 0..5 (5 = PS4 Cast) */
+    int sideSel;    /* 0..KC_TAB_COUNT (KC_TAB_COUNT = PS4 Cast) */
     KcView view;
     int confirmExit;
 
@@ -305,6 +307,10 @@ static struct {
     int row;
     int scrollRow;
     char err[160];
+
+    /* library */
+    int libSel;
+    int libScroll;
 
     /* toast */
     char toast[128];
@@ -350,11 +356,13 @@ static kc_stream_t g_streams[KC_MAX_STREAMS], g_streamTmp[KC_MAX_STREAMS];
 static int g_nstreams, g_streamSel, g_streamScroll, g_streamLoading, g_streamBatch;
 static int g_streamIgnored, g_streamFailed, g_streamNAddons;
 static char g_streamErr[160], g_streamLabel[200], g_streamId[KC_ID_MAX], g_streamType[16];
+static char g_streamContentId[KC_ID_MAX], g_streamVideoId[KC_ID_MAX], g_streamPoster[KC_URL_MAX];
 static char g_playTitle[200];
+static int g_libSel = 0, g_libScroll = 0;
 
 
 static const char *TAB_NAMES[KC_TAB_COUNT] = {
-    "Filmes", "Series", "TV ao Vivo", "Buscar", "Addons"
+    "Filmes", "Series", "TV ao Vivo", "Buscar", "Biblioteca", "Addons"
 };
 
 static void __attribute__((unused)) kc_text_shadow(Gfx *g, int x, int y, const char *s, int sc, GfxColor c) {
@@ -534,6 +542,11 @@ static void kc_tab_enter(KcTab tab) {
         /* keep query/results */
         return;
     }
+    if (tab == KC_TAB_LIBRARY) {
+        g_libSel = 0; g_libScroll = 0;
+        kc_lib_load();
+        return;
+    }
     if (tab == KC_TAB_ADDONS) {
         g_addonSel = 0;
         g_addonScroll = 0;
@@ -686,6 +699,9 @@ static void kc_open_streams(const char *id, const char *label, uint64_t nowUs) {
     g_streamLoading = 0;
     snprintf(g_streamLabel, sizeof(g_streamLabel), "%s", label ? label : "");
     snprintf(g_streamId, sizeof(g_streamId), "%s", id ? id : "");
+    snprintf(g_streamContentId, sizeof(g_streamContentId), "%s", g_detail.meta.id);
+    snprintf(g_streamVideoId, sizeof(g_streamVideoId), "%s", (strcmp(g_detail.meta.type, "series") == 0) ? (id ? id : "") : "");
+    snprintf(g_streamPoster, sizeof(g_streamPoster), "%s", g_detail.meta.poster);
     if (g_detail.meta.type[0]) snprintf(g_streamType, sizeof(g_streamType), "%s", g_detail.meta.type);
     else if (g_c.tab == KC_TAB_LIVE) snprintf(g_streamType, sizeof(g_streamType), "tv");
     else snprintf(g_streamType, sizeof(g_streamType), "%s", (g_c.tab == KC_TAB_SERIES) ? "series" : "movie");
@@ -854,9 +870,33 @@ static void kc_input_streams(uint32_t pressed, uint64_t nowUs, KcAction *act) {
         g_streamSel = (g_streamSel + 1) % g_nstreams;
     } else if (pressed & ORBIS_PAD_BUTTON_CROSS) {
         const kc_stream_t *st = &g_streams[g_streamSel];
+        char spec[KC_SPEC_MAX];
+        const char *q;
+        size_t n;
+        int ishls;
+        const kc_continue_t *saved;
         act->kind = KC_ACT_PLAY_CINEMA;
-        snprintf(act->url, sizeof(act->url), "%s", st->url);
+        spec[0] = '\0';
+        snprintf(spec, sizeof(spec), "%s", st->url);
+        if (st->headers[0]) snprintf(spec + strlen(spec), sizeof(spec) - strlen(spec), "|%s", st->headers);
+        q = strchr(st->url, '?'); n = q ? (size_t)(q - st->url) : strlen(st->url);
+        ishls = (n >= 5 && strncmp(st->url + n - 5, ".m3u8", 5) == 0) ||
+                (n >= 4 && strncmp(st->url + n - 4, ".m3u", 4) == 0) ||
+                (strstr(st->url, ".m3u8") != NULL) || (strstr(st->url, ".m3u?") != NULL);
+        if (ishls && !strstr(spec, "Type=hls") && !strstr(spec, "type=hls"))
+            snprintf(spec + strlen(spec), sizeof(spec) - strlen(spec), "%sType=hls", strchr(spec, '|') ? "&" : "|");
+        snprintf(act->spec, sizeof(act->spec), "%s", spec);
         snprintf(act->title, sizeof(act->title), "%s", g_streamLabel[0] ? g_streamLabel : (g_detail.meta.name[0] ? g_detail.meta.name : "Reproduzindo"));
+        snprintf(act->contentType, sizeof(act->contentType), "%s", g_streamType);
+        snprintf(act->contentId, sizeof(act->contentId), "%s", g_streamContentId[0] ? g_streamContentId : g_detail.meta.id);
+        snprintf(act->videoId, sizeof(act->videoId), "%s", g_streamVideoId);
+        snprintf(act->contentName, sizeof(act->contentName), "%s", act->title);
+        snprintf(act->poster, sizeof(act->poster), "%s", g_streamPoster);
+        /* remember chosen source for this title (so user can switch later, but resume keeps it) */
+        kc_lib_save_progress(act->contentType, act->contentId, act->videoId, act->contentName, act->poster, act->spec, 0, 0);
+        saved = kc_lib_find(act->contentType, act->contentId, act->videoId);
+        act->resumeSec = (saved && saved->posSec > 10) ? (double)saved->posSec : 0.0;
+        trace_mark("kc play type=%s id=%s vid=%s hls=%d hdr=%d", act->contentType, act->contentId, act->videoId, ishls, st->headers[0]?1:0);
         return;
     } else {
         return;
@@ -990,6 +1030,9 @@ static void kc_input_addons(uint32_t pressed, uint64_t nowUs, KcAction *act) {
     }
 }
 
+static void kc_draw_library(Gfx *g, uint64_t nowUs);
+static void kc_input_library(uint32_t pressed, uint64_t nowUs, KcAction *act);
+
 static void kc_input_tab(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act) {
     (void)held;
     if (g_c.view == KC_VIEW_DETAILS) { kc_input_details(pressed, nowUs, act); return; }
@@ -1001,6 +1044,7 @@ static void kc_input_tab(uint32_t pressed, uint32_t held, uint64_t nowUs, KcActi
     }
     if (g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES) { kc_input_catalog(pressed, nowUs, act); return; }
     if (g_c.tab == KC_TAB_SEARCH) { kc_input_search(pressed, nowUs, act); return; }
+    if (g_c.tab == KC_TAB_LIBRARY) { kc_input_library(pressed, nowUs, act); return; }
     if (g_c.tab == KC_TAB_ADDONS) { kc_input_addons(pressed, nowUs, act); return; }
     (void)pressed; (void)nowUs; (void)act;
 }
@@ -1033,6 +1077,12 @@ static void kc_draw_icon(Gfx *g, int tab, int x, int y, GfxColor c) {
             gfx_round_a(g, x + 10, y + 11, 7, 7, 3, KC_SIDE, 255);
             gfx_rect(g, x + 15, y + 15, 7, 3, c);
             break;
+        case KC_TAB_LIBRARY:
+            gfx_rect(g, x + 4, y + 3, 16, 18, c);
+            gfx_rect(g, x + 7, y + 6, 10, 2, KC_SIDE);
+            gfx_rect(g, x + 7, y + 10, 10, 2, KC_SIDE);
+            gfx_rect(g, x + 7, y + 14, 7, 2, KC_SIDE);
+            break;
         case KC_TAB_ADDONS:
             gfx_rect(g, x + 2, y + 4, 8, 8, c);
             gfx_rect(g, x + 14, y + 4, 8, 8, c);
@@ -1051,6 +1101,95 @@ static void kc_draw_cast_icon(Gfx *g, int x, int y, GfxColor c) {
     gfx_circle_a(g, x + 18, y + 17, 2, c, 255);
     gfx_rect(g, x + 12, y + 16, 2, 4, c);
     gfx_rect(g, x + 9, y + 18, 2, 2, c);
+}
+
+static void kc_draw_lib_row(Gfx *g, int x, int y, int w, int h, int focused, const kc_continue_t *e) {
+    char line[240];
+    char sub[120];
+    int pct = 0;
+    const char *when = "";
+    if (focused) { kc_panel(g, x, y, w, h, 10, KC_CARD_HI); gfx_rect(g, x, y, 6, h, KC_ACCENT); }
+    else kc_panel(g, x, y, w, h, 10, KC_CARD);
+    if (!e) return;
+    snprintf(line, sizeof(line), "%s", e->name[0] ? e->name : e->id);
+    kc_clip(line, (int)sizeof(line), w - 260, 3);
+    gfx_text(g, x + 24, y + 14, line, 3, KC_TXT);
+    if (e->durSec > 0) pct = (e->posSec * 100) / e->durSec;
+    if (pct < 0) pct = 0; if (pct > 100) pct = 100;
+    snprintf(sub, sizeof(sub), "%d%%  %d:%02d", pct, e->posSec / 60, e->posSec % 60);
+    gfx_text(g, x + 24, y + 54, sub, 2, KC_MUT);
+    when = (e->type[0] && strcmp(e->type, "series") == 0) ? "Serie" : "Filme";
+    gfx_text(g, x + w - gfx_text_w(when, 2) - 24, y + 18, when, 2, KC_DIM);
+    gfx_rect(g, x + 24, y + h - 16, w - 48, 4, KC_LINE);
+    if (pct > 0) gfx_rect(g, x + 24, y + h - 16, ((w - 48) * pct) / 100, 4, KC_ACCENT);
+}
+
+static void kc_draw_library(Gfx *g, uint64_t nowUs) {
+    int x = KC_HEAD_X;
+    int y = 132;
+    int w = 1508;
+    int rowH = 96;
+    int shown = 7;
+    int n = kc_lib_count();
+    int i;
+    (void)nowUs;
+    gfx_text(g, x, y, "Continuar assistindo", 4, KC_TXT);
+    gfx_text(g, x, y + 48, "Progresso e ultima fonte salvos no PS4", 2, KC_MUT);
+    if (n <= 0) {
+        kc_panel(g, x + 120, 360, 1000, 220, 16, KC_CARD);
+        gfx_text(g, x + 170, 430, "Nada salvo ainda", 3, KC_TXT);
+        gfx_text(g, x + 170, 500, "Abra um filme/serie e assista um pouco", 2, KC_MUT);
+        return;
+    }
+    if (g_libSel >= n) g_libSel = n - 1;
+    if (g_libSel < 0) g_libSel = 0;
+    if (g_libScroll > g_libSel) g_libScroll = g_libSel;
+    if (g_libSel >= g_libScroll + shown) g_libScroll = g_libSel - shown + 1;
+    if (g_libScroll < 0) g_libScroll = 0;
+    for (i = 0; i < shown && (g_libScroll + i) < n; i++) {
+        const kc_continue_t *e = kc_lib_get(g_libScroll + i);
+        int idx = g_libScroll + i;
+        kc_draw_lib_row(g, x, 240 + i * (rowH + 10), w, rowH, idx == g_libSel, e);
+    }
+    if (n > shown) {
+        char sc[64]; snprintf(sc, sizeof(sc), "%d/%d", g_libSel + 1, n);
+        gfx_text(g, x + w - gfx_text_w(sc, 2), y + 48, sc, 2, KC_MUT);
+    }
+}
+
+static void kc_input_library(uint32_t pressed, uint64_t nowUs, KcAction *act) {
+    int n = kc_lib_count();
+    (void)nowUs;
+    if (pressed & ORBIS_PAD_BUTTON_LEFT) { g_c.focus = 1; g_c.sideSel = (int)g_c.tab; return; }
+    if (n <= 0) return;
+    if (g_libSel >= n) g_libSel = n - 1;
+    if (pressed & ORBIS_PAD_BUTTON_UP) {
+        g_libSel = (g_libSel + n - 1) % n;
+    } else if (pressed & ORBIS_PAD_BUTTON_DOWN) {
+        g_libSel = (g_libSel + 1) % n;
+    } else if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+        const kc_continue_t *e = kc_lib_get(g_libSel);
+        if (e) { kc_lib_remove(e->type, e->id, e->videoId); if (g_libSel >= kc_lib_count() && g_libSel > 0) g_libSel--; }
+        return;
+    } else if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+        const kc_continue_t *e = kc_lib_get(g_libSel);
+        if (!e) return;
+        act->kind = KC_ACT_PLAY_CINEMA;
+        snprintf(act->spec, sizeof(act->spec), "%s", e->spec);
+        snprintf(act->title, sizeof(act->title), "%s", e->name[0] ? e->name : "Continuar");
+        snprintf(act->contentType, sizeof(act->contentType), "%s", e->type);
+        snprintf(act->contentId, sizeof(act->contentId), "%s", e->id);
+        snprintf(act->videoId, sizeof(act->videoId), "%s", e->videoId);
+        snprintf(act->contentName, sizeof(act->contentName), "%s", e->name);
+        snprintf(act->poster, sizeof(act->poster), "%s", e->poster);
+        act->resumeSec = (e->posSec > 10) ? (double)e->posSec : 0.0;
+        return;
+    } else {
+        return;
+    }
+    if (g_libScroll > g_libSel) g_libScroll = g_libSel;
+    if (g_libSel >= g_libScroll + 7) g_libScroll = g_libSel - 6;
+    if (g_libScroll < 0) g_libScroll = 0;
 }
 
 static void draw_sidebar(Gfx *g) {
@@ -1094,7 +1233,7 @@ static void draw_sidebar(Gfx *g) {
 
     {
         int y = 938;
-        int focused = (g_c.focus == 1 && g_c.sideSel == 5);
+        int focused = (g_c.focus == 1 && g_c.sideSel == KC_TAB_COUNT);
         GfxColor c = focused ? KC_TXT : KC_MUT;
         if (focused) {
             gfx_rect(g, 10, y, KC_SIDE_W - 22, 2, KC_CAST_BLUE);
@@ -1160,6 +1299,12 @@ static void draw_hints(Gfx *g) {
         h[n].b = UI_TRIANGLE; h[n++].label = "Digitar";
         h[n].b = UI_SQUARE;   h[n++].label = "Limpar";
         h[n].b = UI_CIRCLE;   h[n++].label = "Voltar";
+    } else if (g_c.tab == KC_TAB_LIBRARY) {
+        h[n].b = UI_CROSS;    h[n++].label = "Continuar";
+        h[n].b = UI_TRIANGLE; h[n++].label = "Remover";
+        h[n].b = UI_CIRCLE;   h[n++].label = "Voltar";
+        h[n].b = UI_L1;       h[n++].label = "Aba";
+        h[n].b = UI_R1;       h[n++].label = "Aba";
     } else if (g_c.tab == KC_TAB_ADDONS) {
         h[n].b = UI_CROSS;    h[n++].label = (g_addonSel == 0) ? "Adicionar" : "Remover";
         h[n].b = UI_TRIANGLE; h[n++].label = "Ativar/Desativar";
@@ -1842,6 +1987,9 @@ static void kc_draw_root(Gfx *g, uint64_t nowUs) {
         case KC_TAB_SEARCH:
             kc_draw_search(g, nowUs);
             break;
+        case KC_TAB_LIBRARY:
+            kc_draw_library(g, nowUs);
+            break;
         case KC_TAB_ADDONS:
             kc_draw_addons(g, nowUs);
             break;
@@ -2066,9 +2214,15 @@ void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act)
     (void)held;
     if (!act) return;
     act->kind = KC_ACT_NONE;
-    act->url[0] = '\0';
+    act->spec[0] = '\0';
     act->chan = -1;
     act->title[0] = '\0';
+    act->contentId[0] = '\0';
+    act->videoId[0] = '\0';
+    act->contentType[0] = '\0';
+    act->contentName[0] = '\0';
+    act->poster[0] = '\0';
+    act->resumeSec = 0.0;
 
     if (ime_active()) {
         ime_input(pressed, held, nowUs);
@@ -2093,15 +2247,15 @@ void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act)
 
     if (g_c.focus == 1) {
         if (pressed & ORBIS_PAD_BUTTON_UP) {
-            g_c.sideSel = (g_c.sideSel + 6 - 1) % 6;
+            g_c.sideSel = (g_c.sideSel + (KC_TAB_COUNT + 1) - 1) % (KC_TAB_COUNT + 1);
             return;
         }
         if (pressed & ORBIS_PAD_BUTTON_DOWN) {
-            g_c.sideSel = (g_c.sideSel + 1) % 6;
+            g_c.sideSel = (g_c.sideSel + 1) % (KC_TAB_COUNT + 1);
             return;
         }
         if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-            if (g_c.sideSel == 5) {
+            if (g_c.sideSel == KC_TAB_COUNT) {
                 act->kind = KC_ACT_TO_CAST;
             } else {
                 g_c.tab = (KcTab)g_c.sideSel;

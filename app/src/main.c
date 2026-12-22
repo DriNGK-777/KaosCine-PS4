@@ -1,4 +1,4 @@
-// PS4 Cast — homebrew media casting receiver.
+﻿// PS4 Cast â€” homebrew media casting receiver.
 //   * brings up the framebuffer + network
 //   * shows a lobby screen with the console's cast URL
 //   * runs an HTTP control server (phone web UI posts a video URL)
@@ -32,6 +32,7 @@
 #include "logo.h"
 #include "httpd_channels.h"
 #include "kc_addons.h"
+#include "kc_library.h"
 #include "posters.h"
 #include "trace.h"
 #endif
@@ -79,7 +80,7 @@
 // A fatal fault on ANY thread (decode/present/audio/http) should fully CLOSE the
 // app, not leave it half-alive and suspended (the rotating-circle hang). We catch
 // the fatal signals process-wide and _exit immediately so the system reaps it
-// cleanly. BUT _exit hides the fault from the klog/coredump — so first record the
+// cleanly. BUT _exit hides the fault from the klog/coredump â€” so first record the
 // signal + fault address to /data (read back via GET /crashlog) so we can still
 // diagnose WHAT crashed. Runs on an alt-stack so it works even on stack overflow.
 #ifndef SA_SIGINFO
@@ -140,14 +141,14 @@ static void install_fatal_handlers(void) {
 // ---- freeze watchdog ------------------------------------------------------
 // fatal_signal handles CATCHABLE faults (a thread SIGSEGVs -> whole app exits ->
 // reopen). But a DEADLOCK (a worker died holding a mutex the main loop then waits
-// on) or a GPU HANG (gfx_present's flip-wait never returns) raises NO signal —
+// on) or a GPU HANG (gfx_present's flip-wait never returns) raises NO signal â€”
 // the app just freezes and the only recovery is a hard console reboot. The main
 // loop stamps a heartbeat each frame; this independent thread force-exits if the
 // heartbeat goes stale, turning an indefinite freeze into an auto clean-close.
 static volatile uint64_t g_heartbeat = 0;
 // Set while a known-slow main-thread operation is running (a stop+open run
 // synchronously: tearing down the old pipeline + opening/probing the new stream
-// — esp. switching off a 1080i software/deinterlace channel). The watchdog grants
+// â€” esp. switching off a 1080i software/deinterlace channel). The watchdog grants
 // a longer grace then, so a slow-but-progressing channel switch isn't killed as a
 // freeze (CE-34878). Normally opens run on the player's opener worker instead.
 static volatile int g_wdBusy = 0;
@@ -181,7 +182,7 @@ static void *watchdog_main(void *arg) {
         // keeps ticking), so the stale-heartbeat check below cannot see it. Check
         // it explicitly: sceVideodec2Decode is synchronous and unabortable, so the
         // only safe response to a GPU/driver hang is to fail-close the whole
-        // process — never abandon the worker or tear the decoder down in place.
+        // process â€” never abandon the worker or tear the decoder down in place.
         uint64_t hwStuck = vdec_hw_inflight_us();
         if (hwStuck > 10ULL * 1000 * 1000) {
             gfx_emergency_release();
@@ -211,7 +212,7 @@ static void *watchdog_main(void *arg) {
                                 : 15ULL * 1000 * 1000;    // normal: ~15s with zero progress = frozen
         if (now > hb && (now - hb) > lim) {
             // Release the display/GPU FIRST so the exit is reclaimable (not
-            // unkillable) — do this before the crash-log write, which could
+            // unkillable) â€” do this before the crash-log write, which could
             // itself stall on a frozen /data mount and gate the recovery.
             gfx_emergency_release();
             char b[128];
@@ -716,7 +717,7 @@ static void draw_hud(Gfx *g, PlaybackOrigin origin) {
     if (g_scrubActive) cur = g_scrubTarget;   // preview the position being scrubbed to
     int paused = player_is_paused();
 
-    // Netflix-style: no panel/scrim blend — just shadowed text and a thin
+    // Netflix-style: no panel/scrim blend â€” just shadowed text and a thin
     // scrubber laid directly over the video, so it's nearly free to draw.
     int W = g->width;
     int barX = 80, barW = W - 160, barH = 6, barY = g->height - 78;
@@ -980,10 +981,10 @@ static void draw_channel_banner(Gfx *g) {
 }
 
 // Top-right stream telemetry, toggled by the touchpad. Plain shadowed text with
-// NO panel/blend behind it — the cheapest possible overlay, can't affect decode.
+// NO panel/blend behind it â€” the cheapest possible overlay, can't affect decode.
 static void draw_stats_overlay(Gfx *g, double netBps, int fps) {
     PlayerStats s; player_stats(&s);
-    // GoldHEN-style corner counter: white text, top-right, no panel — but with a
+    // GoldHEN-style corner counter: white text, top-right, no panel â€” but with a
     // subtle drop-shadow (stext draws a dark copy underneath) so it stays readable
     // over bright/white scenes. Tight line spacing. Right-aligned to one margin.
     int rh = 22, ry = 28, rx = g->width - 34;
@@ -1075,7 +1076,14 @@ int main(void) {
     // Not lastUrl -- httpd_last_push() is the bare media URL for /cast, so a
     // Referer/UA-gated CDN answered every retry with 403.
     char reconnectSpec[2048] = "";
-    char cinemaSpec[KC_URL_MAX] = "";
+    char cinemaSpec[2048] = "";
+    char cinemaContentId[KC_ID_MAX] = "";
+    char cinemaVideoId[KC_ID_MAX] = "";
+    char cinemaContentType[16] = "";
+    char cinemaContentName[200] = "";
+    char cinemaPoster[KC_URL_MAX] = "";
+    int cinemaResumeWanted = 0;
+    double cinemaResumeSec = 0.0;
     const int MAX_RECONNECT = 30;     // ~give up after this many attempts
     uint64_t noUserSince = 0;         // first time we saw NO valid signed-in user (debounce)
     uint64_t scrubStart = 0, scrubStep = 0;   // continuous-scrub timing
@@ -1176,11 +1184,26 @@ int main(void) {
             KcAction act; memset(&act, 0, sizeof(act));
             kc_ui_input(pressed, held, now, &act); pressed = 0;
             if (act.kind == KC_ACT_PLAY_CINEMA) {
-                snprintf(cinemaSpec, sizeof(cinemaSpec), "%s", act.url);
+                if (player_started() && playbackOrigin == PLAYBACK_CINEMA && cinemaContentId[0] && cinemaSpec[0]) {
+                    double sc = 0, sd = 0; player_progress(&sc, &sd);
+                    if (sd > 0) kc_lib_save_progress(cinemaContentType, cinemaContentId, cinemaVideoId,
+                                                    cinemaContentName, cinemaPoster, cinemaSpec, (int)sc, (int)sd);
+                }
+                snprintf(cinemaSpec, sizeof(cinemaSpec), "%s", act.spec);
+                snprintf(cinemaContentId, sizeof(cinemaContentId), "%s", act.contentId);
+                snprintf(cinemaVideoId, sizeof(cinemaVideoId), "%s", act.videoId);
+                snprintf(cinemaContentType, sizeof(cinemaContentType), "%s", act.contentType[0] ? act.contentType : "movie");
+                snprintf(cinemaContentName, sizeof(cinemaContentName), "%s", act.contentName[0] ? act.contentName : act.title);
+                snprintf(cinemaPoster, sizeof(cinemaPoster), "%s", act.poster);
+                cinemaResumeWanted = (act.resumeSec > 10.0) ? 1 : 0;
+                cinemaResumeSec = act.resumeSec;
                 kc_ui_note_play(act.title);
                 player_clear_error();
                 playbackOrigin = PLAYBACK_CINEMA; everDrew = 0; reconnecting = 0; reconnects = 0;
-                player_play_async(act.url); hudUntil = now + 5000000ULL;
+                resumePending = 1; resumeDeadline = now + 10000000ULL;
+                snprintf(lastUrl, sizeof(lastUrl), "kc:%s:%s", cinemaContentId, cinemaVideoId[0] ? cinemaVideoId : "-");
+                lastResumeSave = 0;
+                player_play_async(act.spec); hudUntil = now + 5000000ULL;
             } else if (act.kind == KC_ACT_PLAY_IPTV) {
                 char curl[1024];
                 if (httpd_chan_get(act.chan, NULL, 0, curl, sizeof(curl))) {
@@ -1189,7 +1212,13 @@ int main(void) {
                 }
             } else if (act.kind == KC_ACT_TO_CHOOSE) { appMode = MODE_CHOOSE; kc_choose_reset(); }
             else if (act.kind == KC_ACT_TO_CAST) appMode = MODE_CAST;
-            else if (act.kind == KC_ACT_EXIT) { player_stop(); running = 0; break; }
+            else if (act.kind == KC_ACT_EXIT) {
+                if (player_started() && playbackOrigin == PLAYBACK_CINEMA && cinemaContentId[0] && cinemaSpec[0]) {
+                    double sc = 0, sd = 0; player_progress(&sc, &sd);
+                    if (sd > 0) kc_lib_save_progress(cinemaContentType, cinemaContentId, cinemaVideoId, cinemaContentName, cinemaPoster, cinemaSpec, (int)sc, (int)sd);
+                }
+                player_stop(); running = 0; break;
+            }
         }
 
 
@@ -1256,6 +1285,7 @@ int main(void) {
             // checkpoint would pair the OLD key with the new stream's position.
         } else if (!player_started()) {
             lastUrl[0] = '\0';
+            cinemaResumeWanted = 0;
         } else {
             const char *lp = httpd_last_push();
             if (lp && lp[0] && strcmp(lp, lastUrl) != 0) {         // new content started
@@ -1266,14 +1296,25 @@ int main(void) {
                 double rc2 = 0, rd = 0; player_progress(&rc2, &rd);
                 if (rd > 30) {                                    // seekable VOD with known length
                     int rp = httpd_resume_get(lastUrl);
-                    if (rp > 5 && rp < (int)rd - 15) { player_seek((double)rp); notify("Resumed at %d:%02d", rp / 60, rp % 60); }
+                    if (cinemaResumeWanted && cinemaResumeSec > 10.0) rp = (int)cinemaResumeSec;
+                    if (rp > 5 && rp < (int)rd - 15) {
+                        player_seek((double)rp);
+                        notify("Retomando em %d:%02d", rp / 60, rp % 60);
+                    }
+                    cinemaResumeWanted = 0;
                     resumePending = 0;
                 } else if (now > resumeDeadline) {
+                    cinemaResumeWanted = 0;
                     resumePending = 0;                            // live / no duration -> nothing to resume
                 }
             } else if (now - lastResumeSave > 10000000ULL) {      // checkpoint every 10s
                 double sc = 0, sd = 0; player_progress(&sc, &sd);
-                if (sd > 0) httpd_resume_save(lastUrl, (int)sc, (int)sd);
+                if (sd > 0) {
+                    httpd_resume_save(lastUrl, (int)sc, (int)sd);
+                    if (playbackOrigin == PLAYBACK_CINEMA && cinemaContentId[0] && cinemaSpec[0])
+                        kc_lib_save_progress(cinemaContentType, cinemaContentId, cinemaVideoId,
+                                             cinemaContentName, cinemaPoster, cinemaSpec, (int)sc, (int)sd);
+                }
                 lastResumeSave = now;
             }
         }
@@ -1465,6 +1506,11 @@ int main(void) {
                 }
             }
             if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+                if (playbackOrigin == PLAYBACK_CINEMA && cinemaContentId[0] && cinemaSpec[0]) {
+                    double sc = 0, sd = 0; player_progress(&sc, &sd);
+                    if (sd > 0) kc_lib_save_progress(cinemaContentType, cinemaContentId, cinemaVideoId,
+                                                    cinemaContentName, cinemaPoster, cinemaSpec, (int)sc, (int)sd);
+                }
                 player_stop();
                 guideOpen = 0;
                 everDrew = 0; reconnecting = 0; reconnects = 0;
@@ -1485,7 +1531,7 @@ int main(void) {
         }
 
         // In-app EXIT: TRIANGLE closes PS4 Cast back to the home menu via the
-        // clean LoadExec("exit") teardown below — works whether idle or playing,
+        // clean LoadExec("exit") teardown below â€” works whether idle or playing,
         // and never raises the system crash dialog. (Deliberate face button so it
         // isn't hit by accident while seeking/pausing.)
         if (appMode == MODE_CAST && (pressed & ORBIS_PAD_BUTTON_TRIANGLE)) {
@@ -1548,7 +1594,7 @@ int main(void) {
 
         // Fail-closed: if we're trying to show video with NO valid signed-in user
         // for a sustained window, the compositor (SceShellUI) has almost certainly
-        // crashed on our ANONYMOUS user and our display is orphaned — we'd be
+        // crashed on our ANONYMOUS user and our display is orphaned â€” we'd be
         // "playing" blind (the false positive). Close cleanly to the home menu via
         // the LoadExec teardown below instead of zombie-ing in the background. The
         // 8s debounce clears the brief ANONYMOUS window during the launch user-switch.
@@ -1560,8 +1606,8 @@ int main(void) {
 
         // Autoplay / EOF cleanup: once the decoder reports inactive, either
         // advance to the queued item or fully tear down the finished playback.
-        // Playback went inactive (EOF / dropped stream). Advance the queue, or —
-        // for a LIVE source that dropped — begin auto-reconnect instead of dying.
+        // Playback went inactive (EOF / dropped stream). Advance the queue, or â€”
+        // for a LIVE source that dropped â€” begin auto-reconnect instead of dying.
         // (player_is_active() stays 1 while a play is opening, so this never
         // mistakes an open in flight for a finished stream.)
         if (!reconnecting && player_started() && !player_is_active()) {
@@ -1624,7 +1670,7 @@ int main(void) {
         int drewVideo = 0;                // this frame repainted the video picture
 
         if (player_started()) {
-            // Only poke the system "video playing" notifier with a VALID user —
+            // Only poke the system "video playing" notifier with a VALID user â€”
             // ticking it under an ANONYMOUS user is what drives SceShellUI's
             // VideoPlayingChecker into its Invalid-User-Id crash.
             if (userOk) sceSystemServiceTickVideoPlayback();
@@ -1766,7 +1812,7 @@ int main(void) {
     ssdp_shutdown();   // no-op if SSDP never started
     // Clean close: returning from main / _exit can be read by the system as an
     // abnormal termination and pop the "application closed" crash dialog. LoadExec
-    // ("exit") is the recognized normal app-exit path → returns to the home menu
+    // ("exit") is the recognized normal app-exit path â†’ returns to the home menu
     // with no dialog. Fall back to _exit only if it somehow returns.
     sceSystemServiceLoadExec("exit", NULL);
     _exit(0);

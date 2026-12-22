@@ -1,4 +1,4 @@
-// KaosCine JSON parsers/builders. Standard C + vendored cJSON; no PS4 headers.
+﻿// KaosCine JSON parsers/builders. Standard C + vendored cJSON; no PS4 headers.
 #include "kc_json.h"
 #include "kc_model.h"
 #include "kc_core.h"
@@ -402,6 +402,87 @@ int kc_meta_parse(const char *json, int len, kc_meta_detail_t *out)
     return 0;
 }
 
+static int kc_hex(char *out, int cap, unsigned char c)
+{
+    static const char h[] = "0123456789ABCDEF";
+    if (cap < 3) return 0;
+    out[0] = '%'; out[1] = h[(c >> 4) & 0xF]; out[2] = h[c & 0xF];
+    return 3;
+}
+
+static int kc_append_enc(char *out, int cap, int *len, const char *s)
+{
+    if (!out || !len || !s || *len < 0 || *len >= cap) return -1;
+    while (*s) {
+        unsigned char c = (unsigned char)*s++;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~') {
+            if (*len + 1 >= cap) return -1;
+            out[(*len)++] = (char)c;
+        } else if (c == ' ') {
+            if (*len + 3 >= cap) return -1;
+            *len += kc_hex(out + *len, cap - *len, c);
+        } else {
+            if (*len + 3 >= cap) return -1;
+            *len += kc_hex(out + *len, cap - *len, c);
+        }
+    }
+    out[*len] = '\0';
+    return 0;
+}
+
+static int kc_ieq(const char *a, const char *b)
+{
+    unsigned char ca, cb;
+    if (!a || !b) return 0;
+    while (*a && *b) {
+        ca = (unsigned char)*a++; cb = (unsigned char)*b++;
+        if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb - 'A' + 'a');
+        if (ca != cb) return 0;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static const char *kc_hdr_key(const char *k)
+{
+    if (!k) return NULL;
+    if (kc_ieq(k, "referer") || kc_ieq(k, "referrer")) return "Referer";
+    if (kc_ieq(k, "origin")) return "Origin";
+    if (kc_ieq(k, "user-agent")) return "User-Agent";
+    if (kc_ieq(k, "cookie")) return "Cookie";
+    return NULL;
+}
+
+static void kc_stream_headers(const cJSON *item, char *out, int cap)
+{
+    const cJSON *bh, *ph, *req, *it;
+    int len = 0;
+    if (!out || cap <= 0) return;
+    out[0] = '\0';
+    if (!cJSON_IsObject(item)) return;
+    bh = obj_get(item, "behaviorHints");
+    if (!cJSON_IsObject(bh)) return;
+    ph = obj_get(bh, "proxyHeaders");
+    if (!cJSON_IsObject(ph)) return;
+    req = obj_get(ph, "request");
+    if (cJSON_IsObject(req)) ph = req;
+    for (it = ph->child; it; it = it->next) {
+        const char *key = kc_hdr_key(it->string);
+        const char *val = cJSON_IsString(it) ? it->valuestring : NULL;
+        if (!key || !val || !val[0]) continue;
+        if (len > 0) {
+            if (len + 2 >= cap) break;
+            out[len++] = '&'; out[len] = '\0';
+        }
+        if (kc_append_enc(out, cap, &len, key) != 0) { out[0] = '\0'; return; }
+        if (len + 2 >= cap) { out[0] = '\0'; return; }
+        out[len++] = '='; out[len] = '\0';
+        if (kc_append_enc(out, cap, &len, val) != 0) { out[0] = '\0'; return; }
+    }
+    out[len] = '\0';
+}
+
 int kc_streams_parse(const char *json, int len, int addonIdx, kc_stream_t *out, int max,
                      int *count, int *ignored)
 {
@@ -438,6 +519,7 @@ int kc_streams_parse(const char *json, int len, int addonIdx, kc_stream_t *out, 
                 copy_str(s->title, (int)sizeof s->title, obj_get(it, "title"));
                 copy_str(s->description, (int)sizeof s->description, obj_get(it, "description"));
                 copy_str(s->url, (int)sizeof s->url, url);
+                kc_stream_headers(it, s->headers, (int)sizeof s->headers);
                 s->addonIdx = addonIdx;
                 n++;
             }

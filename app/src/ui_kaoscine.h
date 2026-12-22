@@ -1,4 +1,4 @@
-#ifndef UI_KAOSCINE_H
+﻿#ifndef UI_KAOSCINE_H
 #define UI_KAOSCINE_H
 
 #include <stdint.h>
@@ -17,11 +17,19 @@ enum {
     KC_ACT_EXIT
 };
 
+#define KC_SPEC_MAX 1800
+
 typedef struct {
     int  kind;
-    char url[KC_URL_MAX];
+    char spec[KC_SPEC_MAX];
     int  chan;
     char title[160];
+    char contentId[KC_ID_MAX];
+    char videoId[KC_ID_MAX];
+    char contentType[16];
+    char contentName[160];
+    char poster[KC_URL_MAX];
+    double resumeSec;
 } KcAction;
 
 void kc_ui_init(void);
