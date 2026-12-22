@@ -1068,19 +1068,6 @@ static void draw_header(Gfx *g) {
     gfx_text(g, KC_HEAD_X, KC_HEAD_Y + 54, "KaosCine", 2, KC_MUT);
 }
 
-static void draw_placeholder(Gfx *g, const char *msg) {
-    int w = 900, h = 220;
-    int x = KC_HEAD_X + ((1920 - KC_HEAD_X - 56) - w) / 2;
-    int y = 360;
-    kc_panel(g, x, y, w, h, 16, KC_CARD);
-    gfx_rect(g, x, y, w, 2, KC_LINE);
-    gfx_rect(g, x, y + h - 2, w, 2, KC_LINE);
-    gfx_rect(g, x, y, 2, h, KC_LINE);
-    gfx_rect(g, x + w - 2, y, 2, h, KC_LINE);
-    kc_text_center(g, x + w / 2, y + 72, msg, 4, KC_TXT);
-    kc_text_center(g, x + w / 2, y + 130, "Em breve nesta versao", 2, KC_MUT);
-}
-
 static void draw_hints(Gfx *g) {
     UiHint h[6];
     int n = 0;
