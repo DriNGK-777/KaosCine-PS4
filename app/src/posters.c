@@ -381,3 +381,4 @@ int poster_draw(Gfx *g, int x, int y, int w, int h, const char *url) {
         gfx_image(g, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, s->px, s->w, s->h, s->id);
     }
     return 1;
+}
