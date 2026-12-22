@@ -9,9 +9,12 @@ on:
 jobs:
   pkg:
     runs-on: macos-14
-    # The hosted macOS runner config is unsupported on this repo (startup fails
-    # in seconds). Keep the job for real macOS runners without failing the run.
-    continue-on-error: true
+    # The hosted macOS runner configuration is unsupported for this repo
+    # (runner startup is rejected), which cancels every push run. Keep the job
+    # for real macOS runners; opt in by setting the repository variable
+    # MACOS_PKG_ENABLED=true. continue-on-error does not help because the job
+    # never starts.
+    if: vars.MACOS_PKG_ENABLED == 'true'
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
