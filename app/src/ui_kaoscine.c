@@ -4,6 +4,10 @@
 #include "ui.h"
 #include "wallclock.h"
 #include "kc_core.h"
+#include "httpd.h"
+#include "httpd_channels.h"
+#include "epg.h"
+#include "logo.h"
 #include <orbis/Pad.h>
 
 #include <string.h>
@@ -275,6 +279,16 @@ static struct {
     int sideSel;    /* 0..5 (5 = PS4 Cast) */
     KcView view;
     int confirmExit;
+
+    /* TV */
+    int tvInChannels;
+    int tvRailSel;
+    int tvSel;
+    int tvScroll;
+
+    /* toast */
+    char toast[128];
+    uint64_t toastUntilUs;
 } g_c;
 
 static const char *TAB_NAMES[KC_TAB_COUNT] = {
@@ -339,14 +353,144 @@ static void kc_panel(Gfx *g, int x, int y, int w, int h, int r, GfxColor c) {
     gfx_round_a(g, x, y, w, h, r, c, 255);
 }
 
+static void kc_toast(const char *msg, uint64_t nowUs) {
+    if (!msg) return;
+    snprintf(g_c.toast, sizeof(g_c.toast), "%s", msg);
+    g_c.toastUntilUs = nowUs + 3000000ULL;
+}
+
+static int kc_tv_visible_rows(void) {
+    /* reserve room for EPG strip when guide loaded */
+    int top = 246;
+    int bottom = epg_loaded() ? (1080 - 86 - 118 - 10) : (1080 - 86);
+    int rowH = 84;
+    int rows = (bottom - top) / rowH;
+    if (rows < 3) rows = 3;
+    return rows;
+}
+
+static void kc_tv_clamp_scroll(void) {
+    int n = httpd_chan_filter_count();
+    int rows = kc_tv_visible_rows();
+    if (n <= 0) { g_c.tvSel = 0; g_c.tvScroll = 0; return; }
+    if (g_c.tvSel < 0) g_c.tvSel = 0;
+    if (g_c.tvSel >= n) g_c.tvSel = n - 1;
+    if (g_c.tvScroll > g_c.tvSel) g_c.tvScroll = g_c.tvSel;
+    if (g_c.tvScroll < g_c.tvSel - rows + 1) g_c.tvScroll = g_c.tvSel - rows + 1;
+    if (g_c.tvScroll < 0) g_c.tvScroll = 0;
+    if (g_c.tvScroll > n - rows) g_c.tvScroll = n - rows;
+    if (g_c.tvScroll < 0) g_c.tvScroll = 0;
+}
+
 static void kc_tab_enter(KcTab tab) {
-    (void)tab;
-    /* Tasks 10-14 fill per-tab state. */
+    if (tab == KC_TAB_LIVE) {
+        int rc = httpd_chan_rail_count();
+        if (g_c.tvRailSel < 0) g_c.tvRailSel = 0;
+        if (rc > 0 && g_c.tvRailSel >= rc) g_c.tvRailSel = rc - 1;
+        if (rc > 0) httpd_chan_rail_select(g_c.tvRailSel);
+        if (httpd_chan_count() == 0) g_c.tvInChannels = 0;
+        g_c.tvSel = 0;
+        g_c.tvScroll = 0;
+        kc_tv_clamp_scroll();
+    }
+}
+
+static void kc_live_start_free(uint64_t nowUs) {
+    int rc = httpd_freetv_start("");
+    if (rc == 0) kc_toast("Carregando canais gratis...", nowUs);
+    else if (rc == 1) kc_toast("Lista ja carregando", nowUs);
+    else kc_toast("Sem rede: nao da para carregar canais gratis", nowUs);
+}
+
+static void kc_input_live(uint32_t pressed, uint64_t nowUs, KcAction *act) {
+    int rc = httpd_chan_rail_count();
+    if (rc < 0) rc = 0;
+
+    if (!g_c.tvInChannels) {
+        if (pressed & ORBIS_PAD_BUTTON_LEFT) {
+            if (g_c.tvRailSel <= 0) { g_c.focus = 1; g_c.sideSel = (int)g_c.tab; }
+            else { g_c.tvRailSel--; httpd_chan_rail_select(g_c.tvRailSel); g_c.tvSel = 0; g_c.tvScroll = 0; }
+            return;
+        }
+        if (pressed & ORBIS_PAD_BUTTON_RIGHT) {
+            if (rc > 0) { g_c.tvRailSel = (g_c.tvRailSel + 1) % rc; httpd_chan_rail_select(g_c.tvRailSel); g_c.tvSel = 0; g_c.tvScroll = 0; }
+            return;
+        }
+        if ((pressed & ORBIS_PAD_BUTTON_L2) || (pressed & ORBIS_PAD_BUTTON_R2)) {
+            if (rc > 0) {
+                int dir = (pressed & ORBIS_PAD_BUTTON_R2) ? 1 : -1;
+                g_c.tvRailSel = (g_c.tvRailSel + dir + rc) % rc;
+                httpd_chan_rail_select(g_c.tvRailSel);
+                g_c.tvSel = 0; g_c.tvScroll = 0;
+            }
+            return;
+        }
+        if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
+            kc_live_start_free(nowUs);
+            return;
+        }
+        if ((pressed & ORBIS_PAD_BUTTON_CROSS) || (pressed & ORBIS_PAD_BUTTON_DOWN)) {
+            if (httpd_chan_count() == 0) { kc_live_start_free(nowUs); return; }
+            g_c.tvInChannels = 1;
+            kc_tv_clamp_scroll();
+            return;
+        }
+        return;
+    }
+
+    /* channel list */
+    if ((pressed & ORBIS_PAD_BUTTON_L2) || (pressed & ORBIS_PAD_BUTTON_R2)) {
+        if (rc > 0) {
+            int dir = (pressed & ORBIS_PAD_BUTTON_R2) ? 1 : -1;
+            g_c.tvRailSel = (g_c.tvRailSel + dir + rc) % rc;
+            httpd_chan_rail_select(g_c.tvRailSel);
+            g_c.tvSel = 0; g_c.tvScroll = 0;
+        }
+        return;
+    }
+    if (pressed & ORBIS_PAD_BUTTON_UP) {
+        int n = httpd_chan_filter_count();
+        if (n > 0) {
+            if (g_c.tvSel == 0) { g_c.tvInChannels = 0; return; }
+            g_c.tvSel--; kc_tv_clamp_scroll();
+        } else {
+            g_c.tvInChannels = 0;
+        }
+        return;
+    }
+    if (pressed & ORBIS_PAD_BUTTON_DOWN) {
+        int n = httpd_chan_filter_count();
+        if (n > 0) { g_c.tvSel = (g_c.tvSel + 1) % n; kc_tv_clamp_scroll(); }
+        return;
+    }
+    if (pressed & ORBIS_PAD_BUTTON_LEFT) {
+        g_c.focus = 1; g_c.sideSel = (int)g_c.tab;
+        return;
+    }
+    if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
+        int abs = httpd_chan_filter_abs(g_c.tvSel);
+        if (abs >= 0) {
+            httpd_chan_toggle_fav(abs);
+            kc_toast(httpd_chan_is_fav(abs) ? "Adicionado aos favoritos" : "Removido dos favoritos", nowUs);
+        } else if (httpd_chan_count() == 0) {
+            kc_live_start_free(nowUs);
+        }
+        return;
+    }
+    if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+        int abs = httpd_chan_filter_abs(g_c.tvSel);
+        if (abs >= 0) {
+            act->kind = KC_ACT_PLAY_IPTV;
+            act->chan = abs;
+        }
+        return;
+    }
 }
 
 static void kc_input_tab(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act) {
-    (void)pressed; (void)held; (void)nowUs; (void)act;
-    /* Tasks 10-14 handle per-tab input. */
+    (void)held;
+    if (g_c.tab == KC_TAB_LIVE) { kc_input_live(pressed, nowUs, act); return; }
+    (void)pressed; (void)nowUs; (void)act;
 }
 
 static void kc_draw_icon(Gfx *g, int tab, int x, int y, GfxColor c) {
@@ -469,12 +613,24 @@ static void draw_placeholder(Gfx *g, const char *msg) {
 }
 
 static void draw_hints(Gfx *g) {
-    UiHint h[5];
+    UiHint h[6];
     int n = 0;
     if (g_c.focus == 1) {
         h[n].b = UI_CROSS;  h[n++].label = "Abrir";
         h[n].b = UI_CIRCLE; h[n++].label = "Voltar";
         h[n].b = UI_UPDOWN; h[n++].label = "Navegar";
+    } else if (g_c.tab == KC_TAB_LIVE && !g_c.tvInChannels) {
+        h[n].b = UI_CROSS;     h[n++].label = "Abrir";
+        h[n].b = UI_SQUARE;    h[n++].label = "Canais gratis";
+        h[n].b = UI_LEFTRIGHT; h[n++].label = "Bouquet";
+        h[n].b = UI_L1;        h[n++].label = "Aba";
+        h[n].b = UI_R1;        h[n++].label = "Aba";
+    } else if (g_c.tab == KC_TAB_LIVE && g_c.tvInChannels) {
+        h[n].b = UI_CROSS;  h[n++].label = "Assistir";
+        h[n].b = UI_SQUARE; h[n++].label = "Favorito";
+        h[n].b = UI_CIRCLE; h[n++].label = "Bouquets";
+        h[n].b = UI_L1;     h[n++].label = "Aba";
+        h[n].b = UI_R1;     h[n++].label = "Aba";
     } else {
         h[n].b = UI_CROSS;      h[n++].label = "Abrir";
         h[n].b = UI_CIRCLE;     h[n++].label = "Voltar";
@@ -501,7 +657,169 @@ static void draw_confirm_exit(Gfx *g) {
     ui_hints(g, x + w / 2, y + 150, btns, 2, 2, KC_MUT, 1);
 }
 
-static void kc_draw_root(Gfx *g) {
+static void kc_draw_live(Gfx *g, uint64_t nowUs) {
+    int rc = httpd_chan_rail_count();
+    (void)nowUs;
+    int x = KC_HEAD_X;
+    int y = 130;
+    int chipH = 40;
+    int chipX = x;
+    int maxX = 1920 - 56 - 170;
+
+    /* rail chips */
+    if (rc <= 0) {
+        kc_panel(g, chipX, y, 180, chipH, 8, KC_CARD);
+        gfx_text(g, chipX + 14, y + 10, "Todos", 2, KC_MUT);
+    } else {
+        for (int i = 0; i < rc && chipX < maxX; i++) {
+            char name[48];
+            int cw;
+            httpd_chan_rail_name(i, name, (int)sizeof(name));
+            kc_clip(name, (int)sizeof(name), 180, 2);
+            cw = gfx_text_w(name, 2) + 28;
+            if (chipX + cw > maxX) break;
+            if (i == g_c.tvRailSel && !g_c.tvInChannels) {
+                kc_panel(g, chipX, y, cw, chipH, 8, KC_ACCENT);
+                gfx_text(g, chipX + 14, y + 10, name, 2, KC_TXT);
+            } else if (i == g_c.tvRailSel) {
+                kc_panel(g, chipX, y, cw, chipH, 8, KC_CARD_HI);
+                gfx_text(g, chipX + 14, y + 10, name, 2, KC_TXT);
+                gfx_rect(g, chipX, y + chipH - 4, cw, 4, KC_ACCENT);
+            } else {
+                kc_panel(g, chipX, y, cw, chipH, 8, KC_CARD);
+                gfx_text(g, chipX + 14, y + 10, name, 2, KC_MUT);
+            }
+            chipX += cw + 10;
+        }
+    }
+    gfx_text(g, 1920 - 56 - 150, y + 10, "L2 R2 bouquet", 2, KC_MUT);
+
+    /* empty state */
+    if (httpd_chan_count() == 0) {
+        int cw = 980, ch = 260;
+        int cx = x + ((1920 - x - 56) - cw) / 2;
+        int cy = 360;
+        char st[160];
+        int busy = 0;
+        kc_panel(g, cx, cy, cw, ch, 16, KC_CARD);
+        gfx_rect(g, cx, cy, cw, 2, KC_LINE); gfx_rect(g, cx, cy + ch - 2, cw, 2, KC_LINE);
+        gfx_rect(g, cx, cy, 2, ch, KC_LINE); gfx_rect(g, cx + cw - 2, cy, 2, ch, KC_LINE);
+        kc_text_center(g, cx + cw / 2, cy + 48, "Nenhum canal carregado", 4, KC_TXT);
+        kc_text_center(g, cx + cw / 2, cy + 118, "Pressione Quadrado para carregar canais gratis", 2, KC_MUT);
+        kc_text_center(g, cx + cw / 2, cy + 148, "(Tunisia, documentarios e desenhos)", 2, KC_MUT);
+        st[0] = '\0';
+        httpd_freetv_status(st, (int)sizeof(st), &busy);
+        if (st[0]) {
+            GfxColor c = busy ? KC_TXT : KC_GOLD;
+            kc_clip(st, (int)sizeof(st), cw - 80, 2);
+            kc_text_center(g, cx + cw / 2, cy + 200, st, 2, c);
+        }
+        return;
+    }
+
+    {
+        int n = httpd_chan_filter_count();
+        int rows = kc_tv_visible_rows();
+        int rowH = 84;
+        int listY = 246;
+        int listW = 1920 - x - 56;
+        int64_t utc = wallclock_utc();
+
+        kc_tv_clamp_scroll();
+        for (int i = 0; i < rows && (g_c.tvScroll + i) < n; i++) {
+            int idx = g_c.tvScroll + i;
+            int abs = httpd_chan_filter_abs(idx);
+            int rowY = listY + i * rowH;
+            int focused = g_c.tvInChannels && idx == g_c.tvSel;
+            char name[96];
+            char num[12];
+
+            if (abs < 0) continue;
+            if (!httpd_chan_get(abs, name, (int)sizeof(name), NULL, 0)) name[0] = '\0';
+            snprintf(num, sizeof(num), "%d", abs + 1);
+
+            if (focused) {
+                kc_panel(g, x, rowY, listW, rowH - 8, 10, KC_CARD);
+                gfx_rect(g, x, rowY + 6, 6, rowH - 20, KC_ACCENT);
+            }
+
+            gfx_text(g, x + 18, rowY + 26, num, 2, KC_DIM);
+
+            /* logo or initial box */
+            if (httpd_chan_has_logos()) {
+                logo_draw(g, abs, x + 70, rowY + 10, 56, 56);
+            } else {
+                kc_panel(g, x + 70, rowY + 10, 56, 56, 8, KC_CARD_HI);
+                if (name[0]) {
+                    char ini[2]; ini[0] = name[0]; ini[1] = '\0';
+                    gfx_text(g, x + 90, rowY + 28, ini, 3, KC_MUT);
+                }
+            }
+
+            kc_clip(name, (int)sizeof(name), 330, 3);
+            gfx_text(g, x + 146, rowY + 14, name, 3, focused ? KC_TXT : KC_MUT);
+
+            /* EPG now */
+            if (utc > 0) {
+                EpgProgramme on, nx;
+                int got = epg_now_next(abs, utc, &on, &nx);
+                if (got & 1) {
+                    char line[220];
+                    char a[8], b[8];
+                    wallclock_hhmm(on.start + (int64_t)wallclock_offset(), a, (int)sizeof(a));
+                    wallclock_hhmm(on.stop + (int64_t)wallclock_offset(), b, (int)sizeof(b));
+                    snprintf(line, sizeof(line), "%s  %s-%s", on.title, a, b);
+                    kc_clip(line, (int)sizeof(line), 760, 2);
+                    gfx_text(g, x + 146, rowY + 48, line, 2, focused ? KC_MUT : KC_DIM);
+                }
+            }
+
+            if (httpd_chan_is_fav(abs)) gfx_text(g, x + listW - 170, rowY + 28, "FAV", 2, KC_GOLD);
+            if (abs == httpd_chan_current()) {
+                gfx_circle_a(g, x + listW - 70, rowY + 38, 5, KC_GREEN, 255);
+                gfx_text(g, x + listW - 56, rowY + 28, "LIVE", 2, KC_GREEN);
+            }
+        }
+
+        /* EPG strip */
+        if (epg_loaded() && n > 0) {
+            int abs = httpd_chan_filter_abs(g_c.tvSel);
+            EpgProgramme on, nx;
+            int got = (abs >= 0 && utc > 0) ? epg_now_next(abs, utc, &on, &nx) : 0;
+            int sy = 1080 - 86 - 118;
+            int sw = 1920 - x - 56;
+            kc_panel(g, x, sy, sw, 118, 12, KC_CARD);
+            gfx_text(g, x + 18, sy + 18, "TV", 2, KC_ACCENT2);
+            if (got & 1) {
+                char line[280], a[8], b[8];
+                int pct = 0;
+                int64_t len = on.stop - on.start;
+                wallclock_hhmm(on.start + (int64_t)wallclock_offset(), a, (int)sizeof(a));
+                wallclock_hhmm(on.stop + (int64_t)wallclock_offset(), b, (int)sizeof(b));
+                snprintf(line, sizeof(line), "Agora  %s-%s  %s", a, b, on.title);
+                kc_clip(line, (int)sizeof(line), sw - 80, 3);
+                gfx_text(g, x + 70, sy + 16, line, 3, KC_TXT);
+                if (len > 0) {
+                    pct = (int)((utc - on.start) * 100 / len);
+                    if (pct < 0) pct = 0; if (pct > 100) pct = 100;
+                }
+                gfx_rect(g, x + 70, sy + 56, sw - 120, 6, KC_LINE);
+                gfx_rect(g, x + 70, sy + 56, (sw - 120) * pct / 100, 6, KC_ACCENT);
+            } else {
+                gfx_text(g, x + 70, sy + 16, "Sem guia para este canal", 3, KC_MUT);
+            }
+            if (got & 2) {
+                char line[240], a[8];
+                wallclock_hhmm(nx.start + (int64_t)wallclock_offset(), a, (int)sizeof(a));
+                snprintf(line, sizeof(line), "Depois  %s  %s", a, nx.title);
+                kc_clip(line, (int)sizeof(line), sw - 80, 2);
+                gfx_text(g, x + 70, sy + 78, line, 2, KC_MUT);
+            }
+        }
+    }
+}
+
+static void kc_draw_root(Gfx *g, uint64_t nowUs) {
     switch (g_c.tab) {
         case KC_TAB_MOVIES:
             draw_placeholder(g, "Filmes");
@@ -510,7 +828,7 @@ static void kc_draw_root(Gfx *g) {
             draw_placeholder(g, "Series");
             break;
         case KC_TAB_LIVE:
-            draw_placeholder(g, "TV ao Vivo");
+            kc_draw_live(g, nowUs);
             break;
         case KC_TAB_SEARCH:
             draw_placeholder(g, "Buscar");
@@ -549,6 +867,8 @@ void kc_ui_show_live(void) {
     g_c.focus = 0;
     g_c.view = KC_VIEW_ROOT;
     g_c.confirmExit = 0;
+    g_c.tvInChannels = 1;
+    g_c.tvRailSel = 0;
     kc_tab_enter(g_c.tab);
 }
 
@@ -622,15 +942,19 @@ void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act)
             g_c.view = KC_VIEW_ROOT; /* Task 12 refines per-view back */
             return;
         }
+        if (g_c.tab == KC_TAB_LIVE && g_c.tvInChannels) {
+            g_c.tvInChannels = 0;
+            return;
+        }
         act->kind = KC_ACT_TO_CHOOSE;
         return;
     }
 
     if (pressed & ORBIS_PAD_BUTTON_LEFT) {
         if (g_c.view == KC_VIEW_ROOT) {
-            /* Tasks 10/11 refine edge rules; safe default: go sidebar from root. */
-            if (g_c.tab == KC_TAB_ADDONS || g_c.tab == KC_TAB_SEARCH ||
-                g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES || g_c.tab == KC_TAB_LIVE) {
+            if (g_c.tab == KC_TAB_LIVE) {
+                /* kc_input_live handles LEFT (rail edge -> sidebar). */
+            } else {
                 g_c.focus = 1;
                 g_c.sideSel = (int)g_c.tab;
                 return;
@@ -641,17 +965,33 @@ void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act)
     kc_input_tab(pressed, held, nowUs, act);
 }
 
+static void kc_draw_toast(Gfx *g, uint64_t nowUs) {
+    int w, x, y;
+    if (!g || !g_c.toast[0]) return;
+    if (nowUs >= g_c.toastUntilUs) return;
+    w = gfx_text_w(g_c.toast, 2) + 56;
+    if (w < 260) w = 260;
+    x = (1920 - w) / 2;
+    y = 980;
+    kc_panel(g, x, y, w, 54, 12, KC_CARD);
+    gfx_rect(g, x, y, w, 2, KC_LINE);
+    gfx_rect(g, x, y + 52, w, 2, KC_LINE);
+    gfx_rect(g, x, y, 2, 54, KC_LINE);
+    gfx_rect(g, x + w - 2, y, 2, 54, KC_LINE);
+    gfx_text(g, x + 28, y + 18, g_c.toast, 2, KC_TXT);
+}
+
 void kc_ui_draw(Gfx *g, uint64_t nowUs) {
-    (void)nowUs;
     if (!g) return;
     gfx_clear(g, KC_BG);
 
     draw_sidebar(g);
     draw_header(g);
 
-    if (g_c.view == KC_VIEW_ROOT) kc_draw_root(g);
-    else kc_draw_root(g); /* Tasks 12+ draw details/streams */
+    if (g_c.view == KC_VIEW_ROOT) kc_draw_root(g, nowUs);
+    else kc_draw_root(g, nowUs); /* Tasks 12+ draw details/streams */
 
+    kc_draw_toast(g, nowUs);
     draw_hints(g);
     if (ime_active()) ime_draw(g, nowUs);
     if (g_c.confirmExit) draw_confirm_exit(g);
