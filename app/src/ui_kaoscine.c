@@ -929,12 +929,15 @@ void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act)
 
     /* content focus */
     if ((pressed & ORBIS_PAD_BUTTON_L1) || (pressed & ORBIS_PAD_BUTTON_R1)) {
-        int dir = (pressed & ORBIS_PAD_BUTTON_R1) ? 1 : -1;
-        g_c.tab = (KcTab)((g_c.tab + KC_TAB_COUNT + dir) % KC_TAB_COUNT);
-        g_c.sideSel = (int)g_c.tab;
-        g_c.view = KC_VIEW_ROOT;
-        kc_tab_enter(g_c.tab);
-        return;
+        /* Task 12: let series detail/streams own L1/R1 when needed */
+        if (g_c.view == KC_VIEW_ROOT) {
+            int dir = (pressed & ORBIS_PAD_BUTTON_R1) ? 1 : -1;
+            g_c.tab = (KcTab)((g_c.tab + KC_TAB_COUNT + dir) % KC_TAB_COUNT);
+            g_c.sideSel = (int)g_c.tab;
+            g_c.view = KC_VIEW_ROOT;
+            kc_tab_enter(g_c.tab);
+            return;
+        }
     }
 
     if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
