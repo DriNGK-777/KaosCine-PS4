@@ -39,13 +39,15 @@ fi
 
 # Clear stale pkgs and force a full object rebuild so APP_VER (baked into objects
 # from the Makefile VERSION) is always current.
-rm -f "$HERE/app/"*.pkg "$HERE/app/build/"*.o
+rm -f "$HERE/app/"*.pkg "$HERE/app/build/"*.o "$HERE/app/pkg.gp4"
 if ! make "$@"; then
-    # The bundled x86_64 macOS PkgTool uses an old AppleCrypto bridge that no
-    # longer imports its RSA key on macOS 26. Compilation/linking and GP4
-    # generation have already succeeded at this point, so retry only the signer
-    # with OpenOrbis's matching Linux binary in its required .NET 3.1 runtime.
-    if [ "$(uname -s)" = "Darwin" ] && [ -f pkg.gp4 ] && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    # The bundled macOS PkgTool uses an old AppleCrypto bridge that no longer
+    # imports its RSA key on macOS 26, and the bundled Linux PkgTool's .NET 3.1
+    # runtime needs OpenSSL 1.1 which Ubuntu 24.04 no longer ships. Compilation/
+    # linking and GP4 generation have already succeeded at this point, so retry
+    # only the signer with OpenOrbis's Linux binary in its required .NET 3.1
+    # runtime.
+    if [ -f pkg.gp4 ] && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
         TC_REL=""
         case "$OO_PS4_TOOLCHAIN" in
             "$HERE")   TC_REL="/work" ;;
@@ -55,7 +57,7 @@ if ! make "$@"; then
                 exit 1
                 ;;
         esac
-        echo "macOS PkgTool failed; retrying package signing in Docker..."
+        echo "PkgTool failed; retrying package signing in Docker..."
         docker run --platform linux/amd64 --rm \
           -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
           -v "$HERE:/work" -w /work/app \
