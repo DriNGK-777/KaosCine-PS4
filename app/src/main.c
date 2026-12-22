@@ -555,6 +555,19 @@ static uint32_t pad_held(PadState *p) {
     return m;
 }
 
+static void pad_stick(const PadState *p, int *x, int *y) {
+    if (x) *x = 128;
+    if (y) *y = 128;
+    if (!p || !p->ok) return;
+    for (int i = 0; i < p->count; i++) {
+        if (p->readRc[i] == 0) {
+            if (x) *x = (int)p->lx[i];
+            if (y) *y = (int)p->ly[i];
+            return;
+        }
+    }
+}
+
 static void *remote_thread_main(void *arg) {
     (void)arg;
     int user = -1;
@@ -1054,6 +1067,7 @@ int main(void) {
     int homeSel = 0, railSel = 0;  // home browser state kept for channel guide/player
     int guideOpen = 0;
     AppMode appMode = MODE_CHOOSE;
+    KcStickRepeat stick; memset(&stick, 0, sizeof(stick));
     kc_ui_init();
     kc_choose_reset();
     PlaybackOrigin playbackOrigin = PLAYBACK_CAST;
@@ -1079,6 +1093,18 @@ int main(void) {
         uint32_t pressed = pad_poll(&pad);
         pressed |= __sync_lock_test_and_set(&g_remotePressed, 0);
         uint32_t held = pad_held(&pad) | g_remoteDown;
+
+        if (appMode == MODE_CHOOSE || (appMode == MODE_CINEMA && !player_started())) {
+            int sx = 128, sy = 128; pad_stick(&pad, &sx, &sy);
+            int d = kc_stick_repeat(&stick, sx, sy, now);
+            if (d & KC_DIR_LEFT)  pressed |= ORBIS_PAD_BUTTON_LEFT;
+            if (d & KC_DIR_RIGHT) pressed |= ORBIS_PAD_BUTTON_RIGHT;
+            if (d & KC_DIR_UP)    pressed |= ORBIS_PAD_BUTTON_UP;
+            if (d & KC_DIR_DOWN)  pressed |= ORBIS_PAD_BUTTON_DOWN;
+        } else {
+            kc_stick_repeat(&stick, 128, 128, now);
+        }
+
         if (appMode == MODE_CINEMA && !player_started()) kc_ui_tick(now);
 
         // A valid PS4 user must be signed in. With an ANONYMOUS foreground user

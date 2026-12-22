@@ -2,6 +2,8 @@
 #include "kc_theme.h"
 #include "ime.h"
 #include "ui.h"
+#include "wallclock.h"
+#include "kc_core.h"
 #include <orbis/Pad.h>
 
 #include <string.h>
@@ -234,29 +236,425 @@ void kc_cast_menu_draw(Gfx *g) {
     }
 }
 
-/* ---------- cinema stubs (Tasks 9-14) ---------- */
-void kc_ui_init(void) { g_castMenu.active = 0; kc_choose_reset(); }
-void kc_ui_enter(void) { /* Task 9 */ }
-void kc_ui_show_live(void) { /* Task 10 */ }
-void kc_ui_tick(uint64_t nowUs) { (void)nowUs; }
+
+/* ---------- cinema shell (Task 9; tabs content in Tasks 10-14) ---------- */
+
+#define KC_SIDE_W      300
+#define KC_HEAD_X      356
+#define KC_HEAD_Y      42
+#define KC_HEAD_R      56
+#define KC_GRID_TOP    176
+#define KC_GRID_COLS   5
+#define KC_GRID_ROWS   2
+#define KC_POSTER_W    232
+#define KC_POSTER_H    348
+#define KC_POSTER_GAP_X 30
+#define KC_POSTER_GAP_Y 22
+#define KC_SIDE_ITEM_H 62
+#define KC_SIDE_NAV_Y  176
+#define KC_HINTS_Y     1032
+
+typedef enum {
+    KC_TAB_MOVIES = 0,
+    KC_TAB_SERIES,
+    KC_TAB_LIVE,
+    KC_TAB_SEARCH,
+    KC_TAB_ADDONS,
+    KC_TAB_COUNT
+} KcTab;
+
+typedef enum {
+    KC_VIEW_ROOT = 0,
+    KC_VIEW_DETAILS,
+    KC_VIEW_STREAMS
+} KcView;
+
+static struct {
+    KcTab tab;
+    int focus;      /* 0 content, 1 sidebar */
+    int sideSel;    /* 0..5 (5 = PS4 Cast) */
+    KcView view;
+    int confirmExit;
+} g_c;
+
+static const char *TAB_NAMES[KC_TAB_COUNT] = {
+    "Filmes", "Series", "TV ao Vivo", "Buscar", "Addons"
+};
+
+static void kc_text_shadow(Gfx *g, int x, int y, const char *s, int sc, GfxColor c) {
+    gfx_text(g, x + 2, y + 2, s, sc, KC_INK);
+    gfx_text(g, x, y, s, sc, c);
+}
+
+static void kc_text_center(Gfx *g, int cx, int y, const char *s, int sc, GfxColor c) {
+    int w = gfx_text_w(s, sc);
+    gfx_text(g, cx - w / 2, y, s, sc, c);
+}
+
+static void kc_clip(char *dst, int cap, int maxW, int sc) {
+    int n;
+    if (!dst || cap <= 0) return;
+    dst[cap - 1] = '\0';
+    if (gfx_text_w(dst, sc) <= maxW) return;
+    n = (int)strlen(dst);
+    while (n > 0) {
+        char tmp[256];
+        int k = n;
+        if (k > (int)sizeof(tmp) - 3) k = (int)sizeof(tmp) - 3;
+        memcpy(tmp, dst, (size_t)k);
+        tmp[k] = '.';
+        tmp[k + 1] = '.';
+        tmp[k + 2] = '\0';
+        if (gfx_text_w(tmp, sc) <= maxW || k == 1) {
+            size_t room = (size_t)cap - 1;
+            size_t need = (size_t)k + 2;
+            if (need > room) need = room;
+            if (need >= 2) {
+                memcpy(dst, tmp, need - 2);
+                dst[need - 2] = '.';
+                dst[need - 1] = '.';
+                dst[need] = '\0';
+            } else {
+                dst[0] = '\0';
+            }
+            return;
+        }
+        n--;
+    }
+}
+
+static void kc_fmt_time(double sec, char *out, int cap) {
+    int s, h, m;
+    if (!out || cap <= 0) return;
+    if (sec < 0) sec = 0;
+    s = (int)(sec + 0.5);
+    h = s / 3600;
+    m = (s / 60) % 60;
+    s %= 60;
+    if (h > 0) snprintf(out, (size_t)cap, "%d:%02d:%02d", h, m, s);
+    else snprintf(out, (size_t)cap, "%d:%02d", m, s);
+}
+
+static void kc_panel(Gfx *g, int x, int y, int w, int h, int r, GfxColor c) {
+    gfx_round_a(g, x, y, w, h, r, c, 255);
+}
+
+static void kc_tab_enter(KcTab tab) {
+    (void)tab;
+    /* Tasks 10-14 fill per-tab state. */
+}
+
+static void kc_input_tab(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act) {
+    (void)pressed; (void)held; (void)nowUs; (void)act;
+    /* Tasks 10-14 handle per-tab input. */
+}
+
+static void kc_draw_icon(Gfx *g, int tab, int x, int y, GfxColor c) {
+    /* 24x24 icons */
+    switch (tab) {
+        case KC_TAB_MOVIES:
+            gfx_rect(g, x + 2, y + 4, 20, 14, c);
+            gfx_rect(g, x + 4, y + 6, 16, 10, KC_SIDE);
+            gfx_rect(g, x + 2, y + 5, 2, 2, c); gfx_rect(g, x + 2, y + 9, 2, 2, c);
+            gfx_rect(g, x + 2, y + 13, 2, 2, c); gfx_rect(g, x + 20, y + 5, 2, 2, c);
+            gfx_rect(g, x + 20, y + 9, 2, 2, c); gfx_rect(g, x + 20, y + 13, 2, 2, c);
+            break;
+        case KC_TAB_SERIES:
+            gfx_rect(g, x + 2, y + 4, 20, 14, c);
+            gfx_rect(g, x + 4, y + 6, 16, 10, KC_SIDE);
+            gfx_rect(g, x + 4, y + 17, 16, 2, c);
+            break;
+        case KC_TAB_LIVE:
+            gfx_rect(g, x + 2, y + 4, 20, 13, c);
+            gfx_rect(g, x + 4, y + 6, 16, 9, KC_SIDE);
+            gfx_rect(g, x + 10, y + 17, 4, 2, c);
+            gfx_rect(g, x + 7, y + 19, 10, 2, c);
+            break;
+        case KC_TAB_SEARCH:
+            gfx_round_a(g, x + 8, y + 9, 11, 11, 5, c, 255);
+            gfx_round_a(g, x + 10, y + 11, 7, 7, 3, KC_SIDE, 255);
+            gfx_rect(g, x + 15, y + 15, 7, 3, c);
+            break;
+        case KC_TAB_ADDONS:
+            gfx_rect(g, x + 2, y + 4, 8, 8, c);
+            gfx_rect(g, x + 14, y + 4, 8, 8, c);
+            gfx_rect(g, x + 2, y + 14, 8, 8, c);
+            gfx_rect(g, x + 17, y + 14, 2, 8, c);
+            gfx_rect(g, x + 14, y + 17, 8, 2, c);
+            break;
+        default:
+            break;
+    }
+}
+
+static void kc_draw_cast_icon(Gfx *g, int x, int y, GfxColor c) {
+    gfx_rect(g, x + 2, y + 4, 14, 10, c);
+    gfx_rect(g, x + 4, y + 6, 10, 6, KC_SIDE);
+    gfx_circle_a(g, x + 18, y + 17, 2, c, 255);
+    gfx_rect(g, x + 12, y + 16, 2, 4, c);
+    gfx_rect(g, x + 9, y + 18, 2, 2, c);
+}
+
+static void draw_sidebar(Gfx *g) {
+    int i;
+    char clock[8];
+    int64_t utc = wallclock_utc();
+
+    gfx_rect(g, 0, 0, KC_SIDE_W, 1080, KC_SIDE);
+    gfx_rect(g, KC_SIDE_W - 1, 0, 1, 1080, KC_LINE);
+
+    /* wordmark */
+    gfx_text_tr(g, 30, 54, "KAOS", 4, KC_TXT, 2);
+    gfx_text_tr(g, 30 + gfx_text_tr_w("KAOS", 4, 2) + 4, 54, "CINE", 4, KC_ACCENT, 2);
+    gfx_text_tr(g, 32, 96, "CINEMA", 1, KC_DIM, 6);
+
+    for (i = 0; i < KC_TAB_COUNT; i++) {
+        int y = KC_SIDE_NAV_Y + i * KC_SIDE_ITEM_H;
+        int active = (g_c.tab == (KcTab)i);
+        int focused = (g_c.focus == 1 && g_c.sideSel == i);
+        GfxColor tc = active ? KC_TXT : KC_MUT;
+        GfxColor ic = active ? KC_ACCENT2 : KC_MUT;
+        if (active) {
+            gfx_rect(g, 0, y, KC_SIDE_W - 1, KC_SIDE_ITEM_H - 6, KC_CARD);
+            gfx_rect(g, 0, y, 6, KC_SIDE_ITEM_H - 6, KC_ACCENT);
+        }
+        if (focused) {
+            gfx_rect(g, 10, y, KC_SIDE_W - 22, 2, KC_ACCENT);
+            gfx_rect(g, 10, y + KC_SIDE_ITEM_H - 8, KC_SIDE_W - 22, 2, KC_ACCENT);
+            gfx_rect(g, 10, y, 2, KC_SIDE_ITEM_H - 6, KC_ACCENT);
+            gfx_rect(g, KC_SIDE_W - 14, y, 2, KC_SIDE_ITEM_H - 6, KC_ACCENT);
+        }
+        kc_draw_icon(g, i, 28, y + 18, ic);
+        gfx_text(g, 72, y + 18, TAB_NAMES[i], 3, tc);
+    }
+
+    /* footer */
+    gfx_rect(g, 20, 980, KC_SIDE_W - 40, 1, KC_LINE);
+    if (utc == 0) snprintf(clock, sizeof(clock), "--:--");
+    else wallclock_hhmm(utc + (int64_t)wallclock_offset(), clock, (int)sizeof(clock));
+    gfx_text(g, 30, 1008, clock, 2, KC_DIM);
+
+    {
+        int y = 938;
+        int focused = (g_c.focus == 1 && g_c.sideSel == 5);
+        GfxColor c = focused ? KC_TXT : KC_MUT;
+        if (focused) {
+            gfx_rect(g, 10, y, KC_SIDE_W - 22, 2, KC_CAST_BLUE);
+            gfx_rect(g, 10, y + 38, KC_SIDE_W - 22, 2, KC_CAST_BLUE);
+            gfx_rect(g, 10, y, 2, 40, KC_CAST_BLUE);
+            gfx_rect(g, KC_SIDE_W - 14, y, 2, 40, KC_CAST_BLUE);
+        }
+        kc_draw_cast_icon(g, 28, y + 8, focused ? KC_CAST_BLUE : KC_MUT);
+        gfx_text(g, 72, y + 10, "PS4 Cast", 2, c);
+    }
+}
+
+static void draw_header(Gfx *g) {
+    const char *title = TAB_NAMES[g_c.tab];
+    gfx_text(g, KC_HEAD_X, KC_HEAD_Y, title, 5, KC_TXT);
+    gfx_text(g, KC_HEAD_X, KC_HEAD_Y + 54, "KaosCine", 2, KC_MUT);
+}
+
+static void draw_placeholder(Gfx *g, const char *msg) {
+    int w = 900, h = 220;
+    int x = KC_HEAD_X + ((1920 - KC_HEAD_X - 56) - w) / 2;
+    int y = 360;
+    kc_panel(g, x, y, w, h, 16, KC_CARD);
+    gfx_rect(g, x, y, w, 2, KC_LINE);
+    gfx_rect(g, x, y + h - 2, w, 2, KC_LINE);
+    gfx_rect(g, x, y, 2, h, KC_LINE);
+    gfx_rect(g, x + w - 2, y, 2, h, KC_LINE);
+    kc_text_center(g, x + w / 2, y + 72, msg, 4, KC_TXT);
+    kc_text_center(g, x + w / 2, y + 130, "Em breve nesta versao", 2, KC_MUT);
+}
+
+static void draw_hints(Gfx *g) {
+    UiHint h[5];
+    int n = 0;
+    if (g_c.focus == 1) {
+        h[n].b = UI_CROSS;  h[n++].label = "Abrir";
+        h[n].b = UI_CIRCLE; h[n++].label = "Voltar";
+        h[n].b = UI_UPDOWN; h[n++].label = "Navegar";
+    } else {
+        h[n].b = UI_CROSS;      h[n++].label = "Abrir";
+        h[n].b = UI_CIRCLE;     h[n++].label = "Voltar";
+        h[n].b = UI_L1;         h[n++].label = "Aba";
+        h[n].b = UI_R1;         h[n++].label = "Aba";
+        h[n].b = UI_LEFTRIGHT;  h[n++].label = "Mover";
+    }
+    ui_hints(g, 1920 - 56, KC_HINTS_Y, h, n, 2, KC_MUT, 2);
+}
+
+static void draw_confirm_exit(Gfx *g) {
+    int w = 620, h = 230;
+    int x = (1920 - w) / 2, y = (1080 - h) / 2;
+    UiHint h[2];
+    gfx_round_a(g, 0, 0, 1920, 1080, 0, KC_BG, 140);
+    kc_panel(g, x, y, w, h, 16, KC_CARD);
+    gfx_rect(g, x, y, w, 2, KC_LINE);
+    gfx_rect(g, x, y + h - 2, w, 2, KC_LINE);
+    gfx_rect(g, x, y, 2, h, KC_LINE);
+    gfx_rect(g, x + w - 2, y, 2, h, KC_LINE);
+    kc_text_center(g, x + w / 2, y + 54, "Sair do aplicativo?", 4, KC_TXT);
+    h[0].b = UI_CROSS;  h[0].label = "Sim";
+    h[1].b = UI_CIRCLE; h[1].label = "Nao";
+    ui_hints(g, x + w / 2, y + 150, h, 2, 2, KC_MUT, 1);
+}
+
+static void kc_draw_root(Gfx *g) {
+    switch (g_c.tab) {
+        case KC_TAB_MOVIES:
+            draw_placeholder(g, "Filmes");
+            break;
+        case KC_TAB_SERIES:
+            draw_placeholder(g, "Series");
+            break;
+        case KC_TAB_LIVE:
+            draw_placeholder(g, "TV ao Vivo");
+            break;
+        case KC_TAB_SEARCH:
+            draw_placeholder(g, "Buscar");
+            break;
+        case KC_TAB_ADDONS:
+            draw_placeholder(g, "Addons");
+            break;
+        default:
+            break;
+    }
+}
+
+void kc_ui_init(void) {
+    memset(&g_c, 0, sizeof(g_c));
+    g_c.tab = KC_TAB_MOVIES;
+    g_c.focus = 0;
+    g_c.sideSel = 0;
+    g_c.view = KC_VIEW_ROOT;
+    g_c.confirmExit = 0;
+    g_castMenu.active = 0;
+    kc_choose_reset();
+}
+
+void kc_ui_enter(void) {
+    g_c.tab = KC_TAB_MOVIES;
+    g_c.sideSel = 0;
+    g_c.focus = 0;
+    g_c.view = KC_VIEW_ROOT;
+    g_c.confirmExit = 0;
+    kc_tab_enter(g_c.tab);
+}
+
+void kc_ui_show_live(void) {
+    g_c.tab = KC_TAB_LIVE;
+    g_c.sideSel = 2;
+    g_c.focus = 0;
+    g_c.view = KC_VIEW_ROOT;
+    g_c.confirmExit = 0;
+    kc_tab_enter(g_c.tab);
+}
+
+void kc_ui_tick(uint64_t nowUs) {
+    (void)nowUs;
+}
 
 void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act) {
-    (void)held; (void)nowUs;
+    (void)held;
     if (!act) return;
     act->kind = KC_ACT_NONE;
     act->url[0] = '\0';
     act->chan = -1;
-    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
-        act->kind = KC_ACT_TO_CHOOSE;
+
+    if (ime_active()) {
+        ime_input(pressed, held, nowUs);
+        return;
     }
+
+    if (g_c.confirmExit) {
+        if (pressed & ORBIS_PAD_BUTTON_CROSS) { act->kind = KC_ACT_EXIT; return; }
+        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) { g_c.confirmExit = 0; return; }
+        return;
+    }
+
+    if (pressed & ORBIS_PAD_BUTTON_OPTIONS) {
+        g_c.confirmExit = 1;
+        return;
+    }
+
+    if (g_c.focus == 1) {
+        if (pressed & ORBIS_PAD_BUTTON_UP) {
+            g_c.sideSel = (g_c.sideSel + 6 - 1) % 6;
+            return;
+        }
+        if (pressed & ORBIS_PAD_BUTTON_DOWN) {
+            g_c.sideSel = (g_c.sideSel + 1) % 6;
+            return;
+        }
+        if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+            if (g_c.sideSel == 5) {
+                act->kind = KC_ACT_TO_CAST;
+            } else {
+                g_c.tab = (KcTab)g_c.sideSel;
+                g_c.sideSel = (int)g_c.tab;
+                g_c.focus = 0;
+                g_c.view = KC_VIEW_ROOT;
+                kc_tab_enter(g_c.tab);
+            }
+            return;
+        }
+        if ((pressed & ORBIS_PAD_BUTTON_RIGHT) || (pressed & ORBIS_PAD_BUTTON_CIRCLE)) {
+            g_c.focus = 0;
+            return;
+        }
+        return;
+    }
+
+    /* content focus */
+    if ((pressed & ORBIS_PAD_BUTTON_L1) || (pressed & ORBIS_PAD_BUTTON_R1)) {
+        int dir = (pressed & ORBIS_PAD_BUTTON_R1) ? 1 : -1;
+        g_c.tab = (KcTab)((g_c.tab + KC_TAB_COUNT + dir) % KC_TAB_COUNT);
+        g_c.sideSel = (int)g_c.tab;
+        g_c.view = KC_VIEW_ROOT;
+        kc_tab_enter(g_c.tab);
+        return;
+    }
+
+    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+        if (g_c.view != KC_VIEW_ROOT) {
+            g_c.view = KC_VIEW_ROOT; /* Task 12 refines per-view back */
+            return;
+        }
+        act->kind = KC_ACT_TO_CHOOSE;
+        return;
+    }
+
+    if (pressed & ORBIS_PAD_BUTTON_LEFT) {
+        if (g_c.view == KC_VIEW_ROOT) {
+            /* Tasks 10/11 refine edge rules; safe default: go sidebar from root. */
+            if (g_c.tab == KC_TAB_ADDONS || g_c.tab == KC_TAB_SEARCH ||
+                g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES || g_c.tab == KC_TAB_LIVE) {
+                g_c.focus = 1;
+                g_c.sideSel = (int)g_c.tab;
+                return;
+            }
+        }
+    }
+
+    kc_input_tab(pressed, held, nowUs, act);
 }
 
 void kc_ui_draw(Gfx *g, uint64_t nowUs) {
     (void)nowUs;
     if (!g) return;
     gfx_clear(g, KC_BG);
-    gfx_text(g, 356, 42, "KAOSCINE", 5, KC_TXT);
-    gfx_text(g, 356, 100, "Carregando shell...", 3, KC_MUT);
+
+    draw_sidebar(g);
+    draw_header(g);
+
+    if (g_c.view == KC_VIEW_ROOT) kc_draw_root(g);
+    else kc_draw_root(g); /* Tasks 12+ draw details/streams */
+
+    draw_hints(g);
+    if (ime_active()) ime_draw(g, nowUs);
+    if (g_c.confirmExit) draw_confirm_exit(g);
 }
 
 void kc_hud_draw(Gfx *g, int origin, uint64_t nowUs) { (void)g; (void)origin; (void)nowUs; }
