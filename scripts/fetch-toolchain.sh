@@ -14,7 +14,8 @@ if [ ! -f "$TARBALL" ]; then
     echo "fetching toolchain tarball ..."
     curl -fL --retry 3 -o "$TARBALL" "$URL"
 fi
-got="$(shasum -a 256 "$TARBALL" | awk '{print $1}')"
+sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi; }
+got="$(sha256_of "$TARBALL")"
 if [ "$got" != "$WANT" ]; then
     echo "SHA-256 mismatch: got $got want $WANT" >&2
     exit 1

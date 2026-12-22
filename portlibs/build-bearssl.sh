@@ -9,7 +9,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 TC="${OO_PS4_TOOLCHAIN:-$HERE/../oo/OpenOrbis/PS4Toolchain}"
 SRC="$HERE/src/bearssl-0.6"
 OUT="$HERE/bearssl"
-LLVM="/opt/homebrew/opt/llvm/bin"
+if [ "$(uname -s)" = "Darwin" ]; then LLVM="/opt/homebrew/opt/llvm/bin"; else LLVM="$(dirname "$(command -v clang)")"; fi
+AR="$LLVM/llvm-ar"; [ -x "$AR" ] || AR="llvm-ar"
 TARGET="x86_64-pc-freebsd12-elf"
 
 CFLAGS="--target=$TARGET -isysroot $TC -isystem $TC/include -I$SRC/src -I$SRC/inc \
@@ -24,7 +25,7 @@ while IFS= read -r f; do
     n=$((n+1))
 done < <(cd "$SRC" && find src -name '*.c')
 
-"$LLVM/llvm-ar" rcs "$OUT/lib/libbearssl.a" "$OUT"/obj/*.o
+"$AR" rcs "$OUT/lib/libbearssl.a" "$OUT"/obj/*.o
 cp "$SRC"/inc/*.h "$OUT/include/"
 echo "built libbearssl.a from $n objects:"
 ls -la "$OUT/lib/libbearssl.a"

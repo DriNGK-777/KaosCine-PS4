@@ -11,8 +11,11 @@ TC="${OO_PS4_TOOLCHAIN:-$HERE/../oo/OpenOrbis/PS4Toolchain}"
 SRC="$HERE/src/ffmpeg-6.1.6"
 PREFIX="$HERE/ffmpeg"
 
-LLVM="/opt/homebrew/opt/llvm/bin"
-LLD="/opt/homebrew/opt/lld/bin"
+if [ "$(uname -s)" = "Darwin" ]; then
+    LLVM="/opt/homebrew/opt/llvm/bin"; LLD="/opt/homebrew/opt/lld/bin"; JOBS="$(sysctl -n hw.ncpu)"
+else
+    LLVM="$(dirname "$(command -v clang)")"; LLD="$(dirname "$(command -v ld.lld)")"; JOBS="$(nproc)"
+fi
 export PATH="$LLD:$LLVM:$PATH"   # so clang -fuse-ld=lld finds ld.lld
 TARGET="x86_64-pc-freebsd12-elf"
 SYSFLAGS="--target=$TARGET -I$HERE/compat -isysroot $TC -isystem $TC/include -fPIC -D_GNU_SOURCE -O2 -ffunction-sections -fdata-sections"
@@ -71,7 +74,7 @@ make distclean >/dev/null 2>&1 || true
   --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc
 
 echo "=== configure OK; building libs ==="
-make -j"$(sysctl -n hw.ncpu)"
+make -j"$JOBS"
 make install
 echo "=== ffmpeg libs installed to $PREFIX/lib ==="
 ls -la "$PREFIX/lib" 2>/dev/null || true

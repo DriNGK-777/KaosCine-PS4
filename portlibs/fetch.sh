@@ -6,6 +6,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$HERE/src"
 mkdir -p "$SRC"
 
+sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi; }
+
 fetch() { # url expected_sha256 out
     local url="$1" want="$2" out="$SRC/$3"
     if [ -f "$out" ]; then
@@ -14,7 +16,7 @@ fetch() { # url expected_sha256 out
         echo "fetching $3 ..."
         curl -fL --retry 3 -o "$out" "$url"
     fi
-    local got; got="$(shasum -a 256 "$out" | awk '{print $1}')"
+    local got; got="$(sha256_of "$out")"
     if [ "$got" != "$want" ]; then
         echo "SHA-256 mismatch for $3: got $got want $want" >&2
         exit 1
