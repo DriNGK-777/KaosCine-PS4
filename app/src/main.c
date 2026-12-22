@@ -1106,6 +1106,42 @@ int main(void) {
         // Touchpad toggles the lightweight stream-stats overlay.
         if (pressed & ORBIS_PAD_BUTTON_TOUCH_PAD) statsOn = !statsOn;
 
+        if (appMode == MODE_CHOOSE && !player_started()) {
+            int c = kc_choose_input(pressed); pressed = 0;
+            if (c == KC_CHOOSE_CINEMA) { appMode = MODE_CINEMA; kc_ui_enter(); }
+            else if (c == KC_CHOOSE_CAST) appMode = MODE_CAST;
+            else if (c == KC_CHOOSE_EXIT) { player_stop(); running = 0; break; }
+        } else if (appMode == MODE_CAST && !player_started()) {
+            if (kc_cast_menu_active()) {
+                int a = kc_cast_menu_input(pressed); pressed = 0;
+                if (a == 1) { appMode = MODE_CHOOSE; kc_choose_reset(); }
+                else if (a == 2) { player_stop(); running = 0; break; }
+            } else {
+                if ((pressed & ORBIS_PAD_BUTTON_OPTIONS)) { kc_cast_menu_show(); pressed &= ~ORBIS_PAD_BUTTON_OPTIONS; }
+                if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && net_ok) {
+                    httpd_pairing_window_open(120);
+                    notify("Pairing open for 2 minutes - pair the Chrome extension now");
+                    pressed &= ~ORBIS_PAD_BUTTON_SQUARE;
+                }
+            }
+        } else if (appMode == MODE_CINEMA && !player_started()) {
+            KcAction act; memset(&act, 0, sizeof(act));
+            kc_ui_input(pressed, held, now, &act); pressed = 0;
+            if (act.kind == KC_ACT_PLAY_CINEMA) {
+                playbackOrigin = PLAYBACK_CINEMA; everDrew = 0; reconnecting = 0; reconnects = 0;
+                player_play_async(act.url); hudUntil = now + 5000000ULL;
+            } else if (act.kind == KC_ACT_PLAY_IPTV) {
+                char curl[1024];
+                if (httpd_chan_get(act.chan, NULL, 0, curl, sizeof(curl))) {
+                    httpd_chan_set_current(act.chan); playbackOrigin = PLAYBACK_IPTV; guideOpen = 0;
+                    player_play_async(curl); everDrew = 0; reconnecting = 0; reconnects = 0; hudUntil = now + 5000000ULL;
+                }
+            } else if (act.kind == KC_ACT_TO_CHOOSE) { appMode = MODE_CHOOSE; kc_choose_reset(); }
+            else if (act.kind == KC_ACT_TO_CAST) appMode = MODE_CAST;
+            else if (act.kind == KC_ACT_EXIT) { player_stop(); running = 0; break; }
+        }
+
+
         // Options menu owns the pad while open; Options opens it during playback
         // (it used to be a second pause button -- X still pauses).
         if (!player_started()) g_menuOpen = 0;
@@ -1186,8 +1222,7 @@ int main(void) {
         {
             int orc = 0;
             if (player_poll_open(&orc)) {
-                if (appMode == MODE_CAST && !player_started() && kc_cast_menu_active()) kc_cast_menu_draw(&g);
-        if (reconnecting) {
+                if (reconnecting) {
                     uint64_t s = reconnects < 4 ? (uint64_t)reconnects : 4;   // 1,2,3,4,4.. *2s
                     // A reopen that worked still needs its startup gate (<=5s)
                     // to show a frame before it is judged dead and retried.
@@ -1205,40 +1240,6 @@ int main(void) {
             }
         }
 
-        if (appMode == MODE_CHOOSE && !player_started()) {
-            int c = kc_choose_input(pressed); pressed = 0;
-            if (c == KC_CHOOSE_CINEMA) { appMode = MODE_CINEMA; kc_ui_enter(); }
-            else if (c == KC_CHOOSE_CAST) appMode = MODE_CAST;
-            else if (c == KC_CHOOSE_EXIT) { player_stop(); running = 0; break; }
-        } else if (appMode == MODE_CAST && !player_started()) {
-            if (kc_cast_menu_active()) {
-                int a = kc_cast_menu_input(pressed); pressed = 0;
-                if (a == 1) { appMode = MODE_CHOOSE; kc_choose_reset(); }
-                else if (a == 2) { player_stop(); running = 0; break; }
-            } else {
-                if ((pressed & ORBIS_PAD_BUTTON_OPTIONS)) { kc_cast_menu_show(); pressed &= ~ORBIS_PAD_BUTTON_OPTIONS; }
-                if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && net_ok) {
-                    httpd_pairing_window_open(120);
-                    notify("Pairing open for 2 minutes - pair the Chrome extension now");
-                    pressed &= ~ORBIS_PAD_BUTTON_SQUARE;
-                }
-            }
-        } else if (appMode == MODE_CINEMA && !player_started()) {
-            KcAction act; memset(&act, 0, sizeof(act));
-            kc_ui_input(pressed, held, now, &act); pressed = 0;
-            if (act.kind == KC_ACT_PLAY_CINEMA) {
-                playbackOrigin = PLAYBACK_CINEMA; everDrew = 0; reconnecting = 0; reconnects = 0;
-                player_play_async(act.url); hudUntil = now + 5000000ULL;
-            } else if (act.kind == KC_ACT_PLAY_IPTV) {
-                char curl[1024];
-                if (httpd_chan_get(act.chan, NULL, 0, curl, sizeof(curl))) {
-                    httpd_chan_set_current(act.chan); playbackOrigin = PLAYBACK_IPTV; guideOpen = 0;
-                    player_play_async(curl); everDrew = 0; reconnecting = 0; reconnects = 0; hudUntil = now + 5000000ULL;
-                }
-            } else if (act.kind == KC_ACT_TO_CHOOSE) { appMode = MODE_CHOOSE; kc_choose_reset(); }
-            else if (act.kind == KC_ACT_TO_CAST) appMode = MODE_CAST;
-            else if (act.kind == KC_ACT_EXIT) { player_stop(); running = 0; break; }
-        }
 
         // ---- IPTV playback: one guide state + distinct quick-zap controls ------
         int tuneAbs = -1;
@@ -1625,6 +1626,7 @@ int main(void) {
             player_request_bar_clear();
         }
 
+        if (appMode == MODE_CAST && !player_started() && kc_cast_menu_active()) kc_cast_menu_draw(&g);
         // Auto-reconnect banner for a dropped live stream.
         if (reconnecting) {
             int pw = 580, ph = 160, px = (g.width - pw) / 2, py = (g.height - ph) / 2;
