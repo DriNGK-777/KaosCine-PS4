@@ -6,7 +6,7 @@ CFLAGS = -Wall -Wextra -Wno-unused-parameter -g -O1 -std=gnu11
 
 SRC = ../../app/src
 
-TESTS = test_hls_parse test_urlopt test_resolve test_qr test_openq test_token test_netpolicy test_netwatch test_lang test_m3u test_freetv test_channels test_inflate test_xmltv test_guide test_logo_image test_subs test_agent_crypto
+TESTS = test_hls_parse test_urlopt test_resolve test_qr test_openq test_token test_netpolicy test_netwatch test_lang test_m3u test_freetv test_channels test_inflate test_xmltv test_guide test_logo_image test_subs test_agent_crypto test_kc_core
 
 # HLS AES-128 decryption (app/src/hls_crypt.c) against BearSSL's AES, built
 # from the pinned source tree that portlibs/fetch.sh unpacks. Skipped (with a
@@ -106,6 +106,10 @@ test_agent_crypto: test_agent_crypto.c $(AGENT)/sha256.c $(AGENT)/agent_proto.c
 # Pairing token alphabet/validator/derivation (app/src/pairing.c).
 test_token: test_token.c $(SRC)/pairing.c
 	$(CC) $(CFLAGS) -I$(SRC) -o $@ test_token.c $(SRC)/pairing.c
+
+# Addon URL/hash/path helpers, text input, grid and stick repeat (app/src/kc_core.c).
+test_kc_core: test_kc_core.c $(SRC)/kc_core.c
+	$(CC) $(CFLAGS) -I$(SRC) -o $@ test_kc_core.c $(SRC)/kc_core.c
 
 test_audiotrack: test_audiotrack.c $(SRC)/audiotrack.c $(SRC)/lang.c
 	$(CC) $(CFLAGS) -I$(SRC) -I$(FFMPEG_HOST)/include -o $@ test_audiotrack.c $(SRC)/audiotrack.c $(SRC)/lang.c $(FFMPEG_LIBS)
