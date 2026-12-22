@@ -106,7 +106,9 @@ void kc_lib_load(void)
 {
     uint8_t *buf = NULL;
     int len = 0;
-    cJSON *root;`n    cJSON *arr, *it;
+    cJSON *root;
+    const cJSON *arr;
+    cJSON *it;
     if (g_loaded) return;
     g_loaded = 1;
     g_nlib = 0;
@@ -114,7 +116,7 @@ void kc_lib_load(void)
     root = cJSON_ParseWithLength((const char *)buf, (size_t)len);
     free(buf);
     if (!root) return;
-    arr = (cJSON *)og(root, "items");
+    arr = og(root, "items");
     if (cJSON_IsArray(arr)) {
         cJSON_ArrayForEach(it, arr) {
             kc_continue_t *e;
@@ -233,5 +235,4 @@ void kc_lib_save_progress(const char *type, const char *id, const char *videoId,
     sort_lib();
     save_lib();
 }
-
 
