@@ -10,6 +10,8 @@
 #include "ui.h"
 #include "aseg.h"
 #include "qr.h"
+#include "ui_kaoscine.h"
+#include "kc_core.h"
 
 #ifndef BOOT_MINIMAL
 #include "netutil.h"
@@ -309,23 +311,8 @@ static const GfxColor PAPER  = { 0xf4, 0xf7, 0xff };
 // Kept for the (compiled-out) BOOT_MINIMAL diagnostic path.
 static const GfxColor WHITE  = { 0xf3, 0xf6, 0xff };
 
-typedef enum { HOME_CAST = 0, HOME_IPTV = 1 } HomeMode;
-typedef enum { PLAYBACK_CAST = 0, PLAYBACK_IPTV = 1 } PlaybackOrigin;
-
-#ifndef BOOT_MINIMAL
-#define HOME_MODE_PATH "/data/ps4cast_home_mode"
-static HomeMode home_mode_load(void) {
-    char c = '0';
-    int fd = sceKernelOpen(HOME_MODE_PATH, 0, 0);
-    if (fd >= 0) { sceKernelRead(fd, &c, 1); sceKernelClose(fd); }
-    return c == '1' ? HOME_IPTV : HOME_CAST;
-}
-static void home_mode_save(HomeMode mode) {
-    char c = mode == HOME_IPTV ? '1' : '0';
-    int fd = sceKernelOpen(HOME_MODE_PATH, 0x0201 | 0x0400 /*WRONLY|CREAT|TRUNC*/, 0666);
-    if (fd >= 0) { sceKernelWrite(fd, &c, 1); sceKernelClose(fd); }
-}
-#endif
+typedef enum { MODE_CHOOSE = 0, MODE_CINEMA, MODE_CAST } AppMode;
+typedef enum { PLAYBACK_CAST = 0, PLAYBACK_IPTV = 1, PLAYBACK_CINEMA = 2 } PlaybackOrigin;
 
 static void fmt_time(double sec, char *out, int cap) {
     if (sec < 0) sec = 0;
@@ -380,20 +367,6 @@ static void icon_cast(Gfx *g, int cx, int cy, int box) {
     gfx_arc(g, dx, dy, (int)(s * 0.42f), th, 1, ACCENT);
 }
 
-// The receiver and IPTV browser are presentation modes only. Networking stays
-// live in both, so an incoming cast can always interrupt the home screen.
-static void draw_home_tabs(Gfx *g, HomeMode mode, int channels) {
-    int w = 610, h = 58, x = (g->width - w) / 2, y = 38, half = w / 2;
-    panel(g, x, y, w, h, 8, SURF, 245);
-    gfx_round(g, x + (mode == HOME_IPTV ? half : 0) + 4, y + 4,
-              half - 8, h - 8, 6, ACCENT);
-    const char *cast = "L1  Cast receiver";
-    char tv[48]; snprintf(tv, sizeof(tv), "Live TV  %d  R1", channels);
-    int c1 = x + (half - gfx_text_w(cast, 2)) / 2;
-    int c2 = x + half + (half - gfx_text_w(tv, 2)) / 2;
-    gfx_text(g, c1, y + 21, cast, 2, mode == HOME_CAST ? INK : MUT);
-    gfx_text(g, c2, y + 21, tv, 2, mode == HOME_IPTV ? INK : MUT);
-}
 static void draw_qr_card(Gfx *g, const char *url, int cx, int top, int module) {
     int quiet = 3;
     int qpix = (QR_SIZE + quiet * 2) * module;
@@ -421,12 +394,6 @@ static void control_url(char *out, int cap, const char *ip) {
 static void draw_lobby(Gfx *g, const char *ip, int net_ok) {
     gfx_vgrad(g, 0, 0, g->width, g->height, BG_TOP, BG_BOT);
     int W = g->width;
-
-#ifdef BOOT_MINIMAL
-    draw_home_tabs(g, HOME_CAST, 0);
-#else
-    draw_home_tabs(g, HOME_CAST, httpd_chan_count());
-#endif
 
     // Compact receiver identity; the QR and ready state remain the primary task.
     int track = 0, ws = 6;
@@ -465,8 +432,8 @@ static void draw_lobby(Gfx *g, const char *ip, int net_ok) {
         ctext(g, 560, "Connect the PS4 to Wi-Fi or LAN. PS4 Cast picks it up by itself.", 3, MUT, 0);
     }
 
-    ctext(g, 1010, net_ok ? "L1 / R1  switch mode      Square  pair extension      Triangle  exit"
-                          : "L1 / R1  switch mode        Triangle  exit", 2, MUT, 0);
+    ctext(g, 1010, net_ok ? "Options  switch mode / exit      Square  pair extension      Triangle  exit"
+                          : "Options  switch mode / exit        Triangle  exit", 2, MUT, 0);
 }
 
 #ifndef BOOT_MINIMAL
@@ -879,128 +846,6 @@ static void draw_prog_bar(Gfx *g, int x, int y, int w, int pct, GfxColor fill) {
     if (f > 6) gfx_round(g, x, y, f, 6, 3, fill);
 }
 
-static void draw_channel_home(Gfx *g, int sel, int railSel, int inChannels,
-                              const char *ip, int net_ok) {
-    gfx_vgrad(g, 0, 0, g->width, g->height, BG_TOP, BG_BOT);
-    int W = g->width, H = g->height;
-    draw_home_tabs(g, HOME_IPTV, httpd_chan_count());
-
-    int lx = 150, lw = W - 300, ly = 200, rowH = 58;
-    char rail[80]; httpd_chan_rail_name(railSel, rail, sizeof(rail));
-    gfx_round(g, lx, 136, 6, 34, 3, ACCENT);
-    gtext(g, lx + 20, 132, inChannels ? rail : "Bouquets", 5, TXT, 0);
-    char sub[80];
-    int n = inChannels ? httpd_chan_filter_count() : httpd_chan_rail_count();
-    snprintf(sub, sizeof(sub), inChannels ? "%d channels" : "%d groups", n);
-    gfx_text(g, lx + lw - gfx_text_w(sub, 2), 150, sub, 2, FAINT);
-    gfx_rect_a(g, lx, 184, lw, 1, HAIR, 30);
-
-    char ftMsg[160];
-    int ftBusy = 0;
-    httpd_freetv_status(ftMsg, sizeof(ftMsg), &ftBusy);
-    if (httpd_chan_count() <= 0) {
-        icon_cast(g, W / 2, 360, 90);
-        ctext(g, 444, "No IPTV playlist loaded", 5, TXT, 0);
-        ctext(g, 514, "Open the web controls and add an M3U playlist", 3, MUT, 0);
-        if (net_ok) {
-            char url[80]; control_url(url, sizeof(url), ip);
-            ctext(g, 572, url, 3, ACC_LT, 0);
-        }
-        ctext(g, 660, ftBusy ? "Loading free channels..." :
-                      "or press Square for free channels: Tunisia, documentaries and cartoons",
-              3, ftBusy ? ACC_LT : TXT, 0);
-        ctext(g, 706, "Arabic, English and French, from the iptv-org directory", 2, MUT, 0);
-        if (!ftBusy && ftMsg[0]) ctext(g, 750, ftMsg, 2, WARN, 0);
-        ctext(g, H - 52, "Square  free channels     L1 / R1  switch mode     Triangle  exit", 2, MUT, 0);
-        return;
-    }
-
-    // With a guide, the highlighted channel gets an info strip under the list
-    // (reserved while any guide is loaded, so the list never jumps).
-    static EpgProgramme selOn, selNx;
-    int selAbs = inChannels ? httpd_chan_filter_abs(sel) : -1;
-    int guideUp = inChannels && epg_loaded();
-    int selEpg = guideUp && selAbs >= 0 ? chan_epg(selAbs, &selOn, &selNx) : 0;
-    int infoH = guideUp ? 150 : 0;
-    int logos = inChannels && httpd_chan_has_logos();
-    int rows = (H - ly - 112 - infoH) / rowH;
-    int start = sel - rows / 2;
-    if (start > n - rows) start = n - rows;
-    if (start < 0) start = 0;
-    int cur = httpd_chan_current();
-    for (int r = 0; r < rows && start + r < n; r++) {
-        int i = start + r, y = ly + r * rowH, on = (i == sel);
-        if (on) gfx_round_a(g, lx, y, lw, rowH - 6, 8, ACCENT, 235);
-        if (!inChannels) {
-            char nm[80]; httpd_chan_rail_name(i, nm, sizeof(nm));
-            gfx_text(g, lx + 24, y + (rowH - 6) / 2 - 12, nm, 3, on ? INK : TXT);
-            gfx_text(g, lx + lw - 40, y + (rowH - 6) / 2 - 8, ">", 2, on ? INK : FAINT);
-        } else {
-            int abs = httpd_chan_filter_abs(i);
-            if (abs < 0) continue;
-            char nm[96]; httpd_chan_get(abs, nm, sizeof(nm), NULL, 0);
-            static EpgProgramme rOn;
-            int rEpg = chan_epg(abs, &rOn, NULL) & 1;
-            // [number] [logo] name, then (with a guide) what is on now.
-            int nameX = lx + 118;
-            if (logos) { logo_draw(g, abs, lx + 104, y + 6, 76, rowH - 18); nameX = lx + 200; }
-            int avail = lx + lw - 170 - nameX;
-            int nameW = rEpg ? avail * 2 / 5 : avail;
-            clip_text(nm, (int)sizeof(nm), nameW, 3);
-            char num[12]; snprintf(num, sizeof(num), "%d", abs + 1);
-            gfx_text(g, lx + 24, y + (rowH - 6) / 2 - 8, num, 2, on ? INK : FAINT);
-            gfx_text(g, nameX, y + (rowH - 6) / 2 - 12, nm, 3, on ? INK : TXT);
-            if (rEpg) {
-                char pl[200];
-                prog_line(&rOn, 0, pl, sizeof(pl));
-                int px = nameX + nameW + 36;
-                clip_text(pl, (int)sizeof(pl), lx + lw - 170 - px, 2);
-                gfx_text(g, px, y + (rowH - 6) / 2 - 8, pl, 2, on ? INK : MUT);
-            }
-            if (httpd_chan_is_fav(abs)) gfx_text(g, lx + lw - 142, y + 17, "FAV", 2, on ? INK : WARN);
-            if (abs == cur) {
-                gfx_circle(g, lx + lw - 50, y + (rowH - 6) / 2, 6, on ? INK : LIVE);
-                gfx_text(g, lx + lw - 36, y + 18, "LIVE", 1, on ? INK : LIVE);
-            }
-        }
-    }
-    if (n == 0) ctext(g, ly + 70, "No channels in this bouquet", 3, MUT, 0);
-
-    if (guideUp && n > 0) {
-        int iy = H - 112 - infoH + 14, ix = lx + 24, iw = lw - 48;
-        gfx_rect_a(g, lx, iy - 10, lw, 1, HAIR, 30);
-        char l[400];
-        if (!selEpg) {
-            gfx_text(g, ix, iy + 4, "No guide for this channel", 3, MUT);
-        } else if (selEpg & 1) {
-            prog_line(&selOn, 1, l, sizeof(l));
-            clip_text(l, (int)sizeof(l), iw - 220, 3);
-            gfx_text(g, ix, iy + 4, l, 3, TXT);
-            draw_prog_bar(g, ix + iw - 200, iy + 16, 200, prog_pct(&selOn), ACCENT);
-            if (selOn.desc[0] || selOn.sub[0]) {
-                snprintf(l, sizeof(l), "%s%s%s", selOn.sub, selOn.sub[0] && selOn.desc[0] ? " - " : "", selOn.desc);
-                clip_text(l, (int)sizeof(l), iw, 2);
-                gfx_text(g, ix, iy + 48, l, 2, MUT);
-            }
-        } else {
-            gfx_text(g, ix, iy + 4, "Nothing on air now", 3, MUT);
-        }
-        if (selEpg & 2) {
-            char nl[300];
-            prog_line(&selNx, 0, nl, sizeof(nl));
-            snprintf(l, sizeof(l), "Next  %s", nl);
-            clip_text(l, (int)sizeof(l), iw, 2);
-            gfx_text(g, ix, iy + 84, l, 2, FAINT);
-        }
-    }
-
-    if (!inChannels && (ftBusy || ftMsg[0]))
-        ctext(g, H - 88, ftBusy ? "Loading free channels..." : ftMsg, 2, ftBusy ? ACC_LT : MUT, 0);
-    ctext(g, H - 56, inChannels
-        ? "Up/Down channel   Cross watch   Square favourite   Circle bouquets   L2/R2 bouquet"
-        : "Up/Down bouquet   Cross open   Square add free channels   L1/R1 switch mode", 2, MUT, 0);
-}
-
 // The playback guide reuses the same filtered selection as the Live TV home.
 // Browsing never tunes automatically; Cross is the single commit action.
 static void draw_channel_guide(Gfx *g, int sel, int railSel) {
@@ -1208,7 +1053,9 @@ int main(void) {
     uint64_t scrubStart = 0, scrubStep = 0;   // continuous-scrub timing
     int homeSel = 0, railSel = 0, inChannels = 0;  // home browser: bouquet level -> channel level
     int guideOpen = 0;
-    HomeMode homeMode = home_mode_load();
+    AppMode appMode = MODE_CHOOSE;
+    kc_ui_init();
+    kc_choose_reset();
     PlaybackOrigin playbackOrigin = PLAYBACK_CAST;
     PadState pad;
     pad_init(&pad);
@@ -1232,6 +1079,7 @@ int main(void) {
         uint32_t pressed = pad_poll(&pad);
         pressed |= __sync_lock_test_and_set(&g_remotePressed, 0);
         uint32_t held = pad_held(&pad) | g_remoteDown;
+        if (appMode == MODE_CINEMA && !player_started()) kc_ui_tick(now);
 
         // A valid PS4 user must be signed in. With an ANONYMOUS foreground user
         // (userId=0xffffffff -> sys_fg_user() <= 0) the system's VideoPlayingChecker
@@ -1338,7 +1186,8 @@ int main(void) {
         {
             int orc = 0;
             if (player_poll_open(&orc)) {
-                if (reconnecting) {
+                if (appMode == MODE_CAST && !player_started() && kc_cast_menu_active()) kc_cast_menu_draw(&g);
+        if (reconnecting) {
                     uint64_t s = reconnects < 4 ? (uint64_t)reconnects : 4;   // 1,2,3,4,4.. *2s
                     // A reopen that worked still needs its startup gate (<=5s)
                     // to show a frame before it is judged dead and retried.
@@ -1356,75 +1205,39 @@ int main(void) {
             }
         }
 
-        // ---- idle mode switch + Live TV home browser --------------------------
-        if (!player_started() && pressed) {
-            if ((pressed & ORBIS_PAD_BUTTON_L1) && homeMode != HOME_CAST) {
-                homeMode = HOME_CAST; home_mode_save(homeMode);
-            }
-            if ((pressed & ORBIS_PAD_BUTTON_R1) && homeMode != HOME_IPTV) {
-                homeMode = HOME_IPTV; home_mode_save(homeMode);
-            }
-            // Square on the Cast home opens the 2-minute pairing window: the only
-            // time GET /token answers without the token, so pairing the Chrome
-            // extension needs someone at the TV. (Live TV uses Square for
-            // favourites, hence Cast mode only.)
-            if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && homeMode == HOME_CAST && net_ok) {
-                httpd_pairing_window_open(120);
-                notify("Pairing open for 2 minutes - pair the Chrome extension now");
-            }
-
-            // Square on the Live TV home (empty, or on the bouquet list) adds
-            // the free channels: Tunisia plus Arabic/English/French
-            // documentaries and cartoons from the iptv-org directory.
-            if (homeMode == HOME_IPTV && (pressed & ORBIS_PAD_BUTTON_SQUARE) && (nch == 0 || !inChannels)) {
-                int rc = net_ok ? httpd_freetv_start("") : -1;
-                notify(rc == 0 ? "Loading free channels..." : rc == 1 ? "A channel list is already loading"
-                                                                       : "No network: can't load free channels");
-            }
-            if (homeMode == HOME_IPTV && nch > 0) {
-                if (!inChannels) {
-                    int rn = httpd_chan_rail_count();
-                    if (pressed & ORBIS_PAD_BUTTON_UP)   railSel = (railSel - 1 + rn) % rn;
-                    if (pressed & ORBIS_PAD_BUTTON_DOWN) railSel = (railSel + 1) % rn;
-                    if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-                        httpd_chan_rail_select(railSel);
-                        inChannels = 1; homeSel = 0;
-                    }
-                } else {
-                    int shown = httpd_chan_filter_count();
-                    if (shown > 0) {
-                        if (pressed & ORBIS_PAD_BUTTON_UP)   homeSel = (homeSel - 1 + shown) % shown;
-                        if (pressed & ORBIS_PAD_BUTTON_DOWN) homeSel = (homeSel + 1) % shown;
-                    }
-                    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) inChannels = 0;
-                    if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
-                        int abs = httpd_chan_filter_abs(homeSel);
-                        if (abs >= 0) {
-                            httpd_chan_toggle_fav(abs);
-                            notify(httpd_chan_is_fav(abs) ? "Added to favourites" : "Removed from favourites");
-                        }
-                    }
-                    if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-                        int abs = httpd_chan_filter_abs(homeSel);
-                        char curl[1024];
-                        if (abs >= 0 && httpd_chan_get(abs, NULL, 0, curl, sizeof(curl))) {
-                            httpd_chan_set_current(abs);
-                            playbackOrigin = PLAYBACK_IPTV;
-                            guideOpen = 0;
-                            player_play_async(curl);
-                            everDrew = 0; reconnecting = 0; reconnects = 0;
-                            hudUntil = now + 5000000ULL;
-                        }
-                    }
-                }
-                // Triggers step bouquets while browsing, without changing modes.
-                if (pressed & (ORBIS_PAD_BUTTON_L2 | ORBIS_PAD_BUTTON_R2)) {
-                    int rn = httpd_chan_rail_count();
-                    railSel = (railSel + ((pressed & ORBIS_PAD_BUTTON_R2) ? 1 : rn - 1)) % rn;
-                    httpd_chan_rail_select(railSel);
-                    homeSel = 0;
+        if (appMode == MODE_CHOOSE && !player_started()) {
+            int c = kc_choose_input(pressed); pressed = 0;
+            if (c == KC_CHOOSE_CINEMA) { appMode = MODE_CINEMA; kc_ui_enter(); }
+            else if (c == KC_CHOOSE_CAST) appMode = MODE_CAST;
+            else if (c == KC_CHOOSE_EXIT) { player_stop(); running = 0; break; }
+        } else if (appMode == MODE_CAST && !player_started()) {
+            if (kc_cast_menu_active()) {
+                int a = kc_cast_menu_input(pressed); pressed = 0;
+                if (a == 1) { appMode = MODE_CHOOSE; kc_choose_reset(); }
+                else if (a == 2) { player_stop(); running = 0; break; }
+            } else {
+                if ((pressed & ORBIS_PAD_BUTTON_OPTIONS)) { kc_cast_menu_show(); pressed &= ~ORBIS_PAD_BUTTON_OPTIONS; }
+                if ((pressed & ORBIS_PAD_BUTTON_SQUARE) && net_ok) {
+                    httpd_pairing_window_open(120);
+                    notify("Pairing open for 2 minutes - pair the Chrome extension now");
+                    pressed &= ~ORBIS_PAD_BUTTON_SQUARE;
                 }
             }
+        } else if (appMode == MODE_CINEMA && !player_started()) {
+            KcAction act; memset(&act, 0, sizeof(act));
+            kc_ui_input(pressed, held, now, &act); pressed = 0;
+            if (act.kind == KC_ACT_PLAY_CINEMA) {
+                playbackOrigin = PLAYBACK_CINEMA; everDrew = 0; reconnecting = 0; reconnects = 0;
+                player_play_async(act.url); hudUntil = now + 5000000ULL;
+            } else if (act.kind == KC_ACT_PLAY_IPTV) {
+                char curl[1024];
+                if (httpd_chan_get(act.chan, NULL, 0, curl, sizeof(curl))) {
+                    httpd_chan_set_current(act.chan); playbackOrigin = PLAYBACK_IPTV; guideOpen = 0;
+                    player_play_async(curl); everDrew = 0; reconnecting = 0; reconnects = 0; hudUntil = now + 5000000ULL;
+                }
+            } else if (act.kind == KC_ACT_TO_CHOOSE) { appMode = MODE_CHOOSE; kc_choose_reset(); }
+            else if (act.kind == KC_ACT_TO_CAST) appMode = MODE_CAST;
+            else if (act.kind == KC_ACT_EXIT) { player_stop(); running = 0; break; }
         }
 
         // ---- IPTV playback: one guide state + distinct quick-zap controls ------
@@ -1598,7 +1411,7 @@ int main(void) {
         // clean LoadExec("exit") teardown below — works whether idle or playing,
         // and never raises the system crash dialog. (Deliberate face button so it
         // isn't hit by accident while seeking/pausing.)
-        if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+        if (appMode == MODE_CAST && (pressed & ORBIS_PAD_BUTTON_TRIANGLE)) {
             player_stop();
             running = 0;
             break;
@@ -1616,7 +1429,7 @@ int main(void) {
         }
         if (httpd_take_play_request(url, sizeof(url))) {
             playbackOrigin = PLAYBACK_CAST;
-            homeMode = HOME_CAST;
+            appMode = MODE_CAST;
             guideOpen = 0;
             httpd_chan_set_current(-1);
             if (!userOk) {
@@ -1633,7 +1446,8 @@ int main(void) {
         int playerRequestKind = httpd_take_player_request(url, sizeof(url));
         if (playerRequestKind) {
             playbackOrigin = playerRequestKind == 2 ? PLAYBACK_IPTV : PLAYBACK_CAST;
-            homeMode = playbackOrigin == PLAYBACK_IPTV ? HOME_IPTV : HOME_CAST;
+            if (playbackOrigin == PLAYBACK_IPTV) { appMode = MODE_CINEMA; kc_ui_enter(); kc_ui_show_live(); }
+            else appMode = MODE_CAST;
             guideOpen = 0;
             if (playbackOrigin == PLAYBACK_IPTV) {
                 railSel = chan_rail_for_abs(httpd_chan_current());
@@ -1682,7 +1496,7 @@ int main(void) {
                 // Advancing out of an IPTV channel used to keep its origin, so the
                 // next queued video got the channel guide and zap controls.
                 playbackOrigin = PLAYBACK_CAST;
-                homeMode = HOME_CAST;
+                appMode = MODE_CAST;
                 guideOpen = 0;
                 httpd_chan_set_current(-1);
                 everDrew = 0; reconnecting = 0; reconnects = 0;
@@ -1796,10 +1610,9 @@ int main(void) {
                 player_request_bar_clear();   // HUD scrubber/times sit on the bottom bar
             }
         } else if (!reconnecting) {
-            if (homeMode == HOME_IPTV)
-                draw_channel_home(&g, inChannels ? homeSel : railSel, railSel, inChannels, ip, net_ok);
-            else
-                draw_lobby(&g, ip, net_ok);
+            if (appMode == MODE_CHOOSE) kc_choose_draw(&g, now);
+            else if (appMode == MODE_CAST) draw_lobby(&g, ip, net_ok);
+            else kc_ui_draw(&g, now);
             everDrew = 0;
         }
         // (while reconnecting with no live player, the last frame is kept on screen)
