@@ -603,6 +603,20 @@ int kc_addon_for_resource(const char *resource, const char *type, const char *id
     return found;
 }
 
+int kc_addons_stream_capable(const char *type, const char *id, int *out, int max) {
+    int n = 0;
+    int i;
+    if (!g_ready || !type || !id || !out || max <= 0) return 0;
+    scePthreadMutexLock(&g_mtx);
+    for (i = 0; i < g_n && n < max; i++) {
+        if (!g_addons[i].enabled || !g_manOk[i]) continue;
+        if (kc_manifest_has(&g_man[i], "stream", type, id)) out[n++] = i;
+    }
+    scePthreadMutexUnlock(&g_mtx);
+    return n;
+}
+
+
 int kc_addons_search_capable(int *out, int max) {
     int n = 0;
     if (!g_ready || !out || max <= 0) return 0;

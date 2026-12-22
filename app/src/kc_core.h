@@ -17,6 +17,10 @@ int kc_cache_path(const char *url, char *out, int cap);
 int kc_manifest_path(const char *url, char *out, int cap);
 int kc_cache_victims(const uint64_t *mtimes, const uint8_t *used, int n, int limit, int *victims, int maxVictims);
 
+/* Host (and optional :port) from http/https URL. No userinfo/path/query.
+ * 0 ok, -1 invalid/overflow. */
+int kc_url_host(const char *url, char *out, int cap);
+
 #define KC_TEXT_MAX 512
 typedef struct {
     char buf[KC_TEXT_MAX];

@@ -36,6 +36,7 @@ typedef struct {
 
 int kc_catalog_refs(const char *type, kc_catalog_ref_t *out, int max);
 int kc_addon_for_resource(const char *resource, const char *type, const char *id);
+int kc_addons_stream_capable(const char *type, const char *id, int *out, int max);
 int kc_addons_search_capable(int *out, int max);
 
 enum { KC_REQ_MANIFEST = 1, KC_REQ_CATALOG, KC_REQ_SEARCH, KC_REQ_META, KC_REQ_STREAMS };

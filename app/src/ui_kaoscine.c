@@ -11,6 +11,7 @@
 #include "httpd_channels.h"
 #include "epg.h"
 #include "logo.h"
+#include "player.h"
 #include <orbis/Pad.h>
 
 #include <string.h>
@@ -308,6 +309,18 @@ static struct {
     uint64_t toastUntilUs;
 } g_c;
 
+static kc_meta_detail_t g_detail, g_detailTmp;
+static int g_detailLoading, g_detailBatch;
+static char g_detailErr[160];
+static int g_seasons[64], g_nseasons, g_season;
+static int g_epSel, g_epScroll;
+static kc_stream_t g_streams[KC_MAX_STREAMS], g_streamTmp[KC_MAX_STREAMS];
+static int g_nstreams, g_streamSel, g_streamScroll, g_streamLoading, g_streamBatch;
+static int g_streamIgnored, g_streamFailed, g_streamNAddons;
+static char g_streamErr[160], g_streamLabel[200], g_streamId[KC_ID_MAX], g_streamType[16];
+static char g_playTitle[200];
+
+
 static const char *TAB_NAMES[KC_TAB_COUNT] = {
     "Filmes", "Series", "TV ao Vivo", "Buscar", "Addons"
 };
@@ -549,10 +562,86 @@ static void kc_input_live(uint32_t pressed, uint64_t nowUs, KcAction *act) {
     }
 }
 
-static void kc_ui_open_details(const kc_meta_t *m, uint64_t nowUs) {
-    (void)m;
-    kc_toast("Detalhes em breve", nowUs);
+static void kc_build_seasons(void) {
+    int i, j;
+    g_nseasons = 0;
+    g_season = 0;
+    g_epSel = 0;
+    g_epScroll = 0;
+    for (i = 0; i < g_detail.nvideos && g_nseasons < (int)(sizeof(g_seasons)/sizeof(g_seasons[0])); i++) {
+        int s = g_detail.videos[i].season;
+        int pos = g_nseasons;
+        for (j = 0; j < g_nseasons; j++) {
+            if (g_seasons[j] == s) { pos = -1; break; }
+            if (g_seasons[j] > s) { pos = j; break; }
+        }
+        if (pos < 0) continue;
+        for (j = g_nseasons; j > pos; j--) g_seasons[j] = g_seasons[j - 1];
+        g_seasons[pos] = s;
+        g_nseasons++;
+    }
 }
+
+static int kc_season_eps(int *out, int max) {
+    int n = 0, i;
+    if (g_nseasons <= 0 || g_season < 0 || g_season >= g_nseasons) return 0;
+    for (i = 0; i < g_detail.nvideos && n < max; i++) {
+        if (g_detail.videos[i].season == g_seasons[g_season]) out[n++] = i;
+    }
+    return n;
+}
+
+static void kc_set_play_title(const char *title) {
+    snprintf(g_playTitle, sizeof(g_playTitle), "%s", (title && title[0]) ? title : "Reproduzindo");
+}
+
+void kc_ui_note_play(const char *title) { kc_set_play_title(title); }
+
+static void kc_open_streams(const char *id, const char *label, uint64_t nowUs) {
+    int idxs[KC_MAX_ADDONS];
+    int n = 0;
+    (void)nowUs;
+    g_c.view = KC_VIEW_STREAMS;
+    g_nstreams = 0;
+    g_streamSel = 0;
+    g_streamScroll = 0;
+    g_streamIgnored = 0;
+    g_streamFailed = 0;
+    g_streamErr[0] = '\0';
+    g_streamBatch = 0;
+    g_streamLoading = 0;
+    snprintf(g_streamLabel, sizeof(g_streamLabel), "%s", label ? label : "");
+    snprintf(g_streamId, sizeof(g_streamId), "%s", id ? id : "");
+    if (g_detail.meta.type[0]) snprintf(g_streamType, sizeof(g_streamType), "%s", g_detail.meta.type);
+    else snprintf(g_streamType, sizeof(g_streamType), "%s", (g_c.tab == KC_TAB_SERIES) ? "series" : "movie");
+    n = kc_addons_stream_capable(g_streamType, g_streamId, idxs, KC_MAX_ADDONS);
+    g_streamNAddons = n;
+    if (n == 0) {
+        snprintf(g_streamErr, sizeof(g_streamErr), "Nenhum addon ativo oferece streams para este titulo");
+        return;
+    }
+    g_streamBatch = kc_request_streams(g_streamType, g_streamId, idxs, n);
+    g_streamLoading = (g_streamBatch > 0);
+    if (g_streamBatch <= 0) snprintf(g_streamErr, sizeof(g_streamErr), "Addon offline ou sem manifest");
+}
+
+static void kc_ui_open_details(const kc_meta_t *m, uint64_t nowUs) {
+    int ai;
+    (void)nowUs;
+    memset(&g_detail, 0, sizeof(g_detail));
+    g_detail.meta = *m;
+    g_c.view = KC_VIEW_DETAILS;
+    g_detailLoading = 0;
+    g_detailBatch = 0;
+    g_detailErr[0] = '\0';
+    g_nseasons = 0; g_season = 0; g_epSel = 0; g_epScroll = 0;
+    ai = kc_addon_for_resource("meta", m->type, m->id);
+    if (ai >= 0) {
+        g_detailBatch = kc_request_meta(ai, m->type, m->id);
+        g_detailLoading = (g_detailBatch > 0);
+    }
+}
+
 
 static void kc_input_catalog(uint32_t pressed, uint64_t nowUs, KcAction *act) {
     (void)act;
@@ -616,12 +705,95 @@ static void kc_input_catalog(uint32_t pressed, uint64_t nowUs, KcAction *act) {
     }
 }
 
+static void kc_view_back(void) {
+    if (g_c.view == KC_VIEW_STREAMS) {
+        g_c.view = KC_VIEW_DETAILS;
+        return;
+    }
+    if (g_c.view == KC_VIEW_DETAILS) {
+        g_c.view = KC_VIEW_ROOT;
+        return;
+    }
+    g_c.view = KC_VIEW_ROOT;
+}
+
+static void kc_input_details(uint32_t pressed, uint64_t nowUs, KcAction *act) {
+    int isSeries = (strcmp(g_detail.meta.type, "series") == 0);
+    (void)act;
+    if (!isSeries || g_nseasons <= 0) {
+        if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+            kc_open_streams(g_detail.meta.id, g_detail.meta.name[0] ? g_detail.meta.name : g_detail.meta.id, nowUs);
+        }
+        return;
+    }
+
+    if ((pressed & ORBIS_PAD_BUTTON_LEFT) || (pressed & ORBIS_PAD_BUTTON_L1)) {
+        g_season = (g_season + g_nseasons - 1) % g_nseasons;
+        g_epSel = 0; g_epScroll = 0;
+        return;
+    }
+    if ((pressed & ORBIS_PAD_BUTTON_RIGHT) || (pressed & ORBIS_PAD_BUTTON_R1)) {
+        g_season = (g_season + 1) % g_nseasons;
+        g_epSel = 0; g_epScroll = 0;
+        return;
+    }
+
+    {
+        int eps[KC_MAX_VIDEOS];
+        int n = kc_season_eps(eps, KC_MAX_VIDEOS);
+        if (n <= 0) return;
+        if (pressed & ORBIS_PAD_BUTTON_UP) {
+            g_epSel = (g_epSel + n - 1) % n;
+        } else if (pressed & ORBIS_PAD_BUTTON_DOWN) {
+            g_epSel = (g_epSel + 1) % n;
+        } else if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+            const kc_video_t *v = &g_detail.videos[eps[g_epSel]];
+            char id[KC_ID_MAX];
+            char label[200];
+            const char *vid = v->id[0] ? v->id : kc_episode_id(g_detail.meta.id, v->season, v->episode, id, (int)sizeof(id));
+            if (!v->id[0]) vid = id;
+            snprintf(label, sizeof(label), "%s  T%dE%d", g_detail.meta.name[0] ? g_detail.meta.name : g_detail.meta.id, v->season, v->episode);
+            kc_open_streams(vid, label, nowUs);
+            return;
+        } else {
+            return;
+        }
+        if (g_epScroll > g_epSel) g_epScroll = g_epSel;
+        if (g_epSel >= g_epScroll + 7) g_epScroll = g_epSel - 6;
+        if (g_epScroll < 0) g_epScroll = 0;
+    }
+}
+
+static void kc_input_streams(uint32_t pressed, uint64_t nowUs, KcAction *act) {
+    (void)nowUs;
+    if (g_nstreams <= 0) return;
+    if (pressed & ORBIS_PAD_BUTTON_UP) {
+        g_streamSel = (g_streamSel + g_nstreams - 1) % g_nstreams;
+    } else if (pressed & ORBIS_PAD_BUTTON_DOWN) {
+        g_streamSel = (g_streamSel + 1) % g_nstreams;
+    } else if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+        const kc_stream_t *st = &g_streams[g_streamSel];
+        act->kind = KC_ACT_PLAY_CINEMA;
+        snprintf(act->url, sizeof(act->url), "%s", st->url);
+        snprintf(act->title, sizeof(act->title), "%s", g_streamLabel[0] ? g_streamLabel : (g_detail.meta.name[0] ? g_detail.meta.name : "Reproduzindo"));
+        return;
+    } else {
+        return;
+    }
+    if (g_streamScroll > g_streamSel) g_streamScroll = g_streamSel;
+    if (g_streamSel >= g_streamScroll + 7) g_streamScroll = g_streamSel - 6;
+    if (g_streamScroll < 0) g_streamScroll = 0;
+}
+
 static void kc_input_tab(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act) {
     (void)held;
+    if (g_c.view == KC_VIEW_DETAILS) { kc_input_details(pressed, nowUs, act); return; }
+    if (g_c.view == KC_VIEW_STREAMS) { kc_input_streams(pressed, nowUs, act); return; }
     if (g_c.tab == KC_TAB_LIVE) { kc_input_live(pressed, nowUs, act); return; }
     if (g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES) { kc_input_catalog(pressed, nowUs, act); return; }
     (void)pressed; (void)nowUs; (void)act;
 }
+
 
 static void kc_draw_icon(Gfx *g, int tab, int x, int y, GfxColor c) {
     /* 24x24 icons */
@@ -745,7 +917,15 @@ static void draw_placeholder(Gfx *g, const char *msg) {
 static void draw_hints(Gfx *g) {
     UiHint h[6];
     int n = 0;
-    if (g_c.focus == 1) {
+    if (g_c.view == KC_VIEW_DETAILS) {
+        h[n].b = UI_CROSS; h[n++].label = "Assistir";
+        h[n].b = UI_CIRCLE; h[n++].label = "Voltar";
+        if (strcmp(g_detail.meta.type, "series") == 0 && g_nseasons > 0) { h[n].b = UI_LEFTRIGHT; h[n++].label = "Temporada"; }
+    } else if (g_c.view == KC_VIEW_STREAMS) {
+        h[n].b = UI_CROSS; h[n++].label = "Reproduzir";
+        h[n].b = UI_CIRCLE; h[n++].label = "Voltar";
+        h[n].b = UI_UPDOWN; h[n++].label = "Streams";
+    } else if (g_c.focus == 1) {
         h[n].b = UI_CROSS;  h[n++].label = "Abrir";
         h[n].b = UI_CIRCLE; h[n++].label = "Voltar";
         h[n].b = UI_UPDOWN; h[n++].label = "Navegar";
@@ -1026,6 +1206,189 @@ static void kc_draw_catalog(Gfx *g, uint64_t nowUs) {
     }
 }
 
+static void kc_draw_wrapped(Gfx *g, int x, int y, int maxW, int maxLines, int scale, GfxColor c, const char *text) {
+    char line[256];
+    const char *p = text ? text : "";
+    int lineNo = 0;
+    while (*p && lineNo < maxLines) {
+        int n = 0;
+        int lastSpace = -1;
+        line[0] = '\0';
+        while (*p == ' ') p++;
+        if (!*p) break;
+        while (*p && *p != '\n' && *p != '\r' && n < (int)sizeof(line) - 2) {
+            char ch = *p;
+            line[n] = ch;
+            line[n + 1] = '\0';
+            if (ch == ' ') lastSpace = n;
+            if (gfx_text_w(line, scale) > maxW) {
+                line[n] = '\0';
+                if (lastSpace >= 0) {
+                    line[lastSpace] = '\0';
+                    p = p - (n - lastSpace) + 1;
+                }
+                /* else keep p at current char */
+                break;
+            }
+            n++;
+            p++;
+            if (*p == '\n' || *p == '\r') break;
+        }
+        if (*p == '\n' || *p == '\r') { while (*p == '\n' || *p == '\r') p++; }
+        while (n > 0 && line[n - 1] == ' ') line[--n] = '\0';
+        if (n > 0) {
+            gfx_text(g, x, y + lineNo * (scale * 10 + 8), line, scale, c);
+            lineNo++;
+        } else if (*p && *p != '\n' && *p != '\r') {
+            p++; /* safety */
+        }
+    }
+}
+
+static void kc_draw_details(Gfx *g, uint64_t nowUs) {
+    int x = KC_HEAD_X;
+    int y = KC_GRID_TOP;
+    int posterW = 300, posterH = 450;
+    int rightX = x + posterW + 44;
+    int rightW = 1920 - rightX - 56;
+    const char *title = g_detail.meta.name[0] ? g_detail.meta.name : g_detail.meta.id;
+    const char *type = g_detail.meta.type[0] ? g_detail.meta.type : ((g_c.tab == KC_TAB_SERIES) ? "series" : "movie");
+    (void)nowUs;
+
+    kc_panel(g, x, y, posterW, posterH, 10, KC_CARD_HI);
+    if (g_detail.meta.poster[0]) {
+        poster_request(g_detail.meta.poster);
+        poster_draw(g, x, y, posterW, posterH, g_detail.meta.poster);
+    } else {
+        kc_text_center(g, x + posterW / 2, y + posterH / 2 - 10, "SEM POSTER", 2, KC_MUT);
+    }
+
+    gfx_text(g, rightX, y, title, 5, KC_TXT);
+    {
+        char meta[256];
+        meta[0] = '\0';
+        if (g_detail.meta.releaseInfo[0]) snprintf(meta, sizeof(meta), "%s", g_detail.meta.releaseInfo);
+        if (g_detail.meta.runtime[0]) {
+            char tmp[256]; snprintf(tmp, sizeof(tmp), "%s%s%s", meta, meta[0] ? "  |  " : "", g_detail.meta.runtime); snprintf(meta, sizeof(meta), "%s", tmp);
+        }
+        if (g_detail.meta.imdbRating > 0.1f) {
+            char tmp[256]; snprintf(tmp, sizeof(tmp), "%s%sIMDb %.1f", meta, meta[0] ? "  |  " : "", g_detail.meta.imdbRating); snprintf(meta, sizeof(meta), "%s", tmp);
+        }
+        if (g_detail.meta.genres[0][0]) {
+            char tmp[256]; snprintf(tmp, sizeof(tmp), "%s%s%s", meta, meta[0] ? "  |  " : "", g_detail.meta.genres[0]); snprintf(meta, sizeof(meta), "%s", tmp);
+        }
+        if (meta[0]) gfx_text(g, rightX, y + 62, meta, 2, KC_MUT);
+    }
+
+    if (g_detailErr[0]) gfx_text(g, rightX, y + 92, g_detailErr, 2, KC_GOLD);
+    if (g_detailLoading) gfx_text(g, rightX, y + 122, "Carregando detalhes...", 2, KC_MUT);
+    if (g_detail.meta.description[0]) kc_draw_wrapped(g, rightX, y + 150, rightW, 7, 2, KC_MUT, g_detail.meta.description);
+
+    if (strcmp(type, "series") == 0 && g_nseasons > 0) {
+        int i;
+        int sx = rightX;
+        gfx_text(g, rightX, y + 320, "Temporadas", 2, KC_MUT);
+        for (i = 0; i < g_nseasons && i < 10; i++) {
+            char lab[24]; int cw;
+            snprintf(lab, sizeof(lab), "T%d", g_seasons[i]);
+            cw = gfx_text_w(lab, 2) + 28;
+            if (i == g_season) { kc_panel(g, sx, y + 350, cw, 36, 8, KC_ACCENT); gfx_text(g, sx + 14, y + 359, lab, 2, KC_TXT); }
+            else { kc_panel(g, sx, y + 350, cw, 36, 8, KC_CARD); gfx_text(g, sx + 14, y + 359, lab, 2, KC_MUT); }
+            sx += cw + 10;
+        }
+        {
+            int eps[KC_MAX_VIDEOS];
+            int n = kc_season_eps(eps, KC_MAX_VIDEOS);
+            int shown = 7;
+            int start = g_epScroll;
+            int rowH = 56;
+            int ly = y + 410;
+            if (n <= 0) {
+                gfx_text(g, rightX, ly, "Nenhum episodio nesta temporada", 2, KC_MUT);
+            }
+            for (i = 0; i < shown && (start + i) < n; i++) {
+                const kc_video_t *v = &g_detail.videos[eps[start + i]];
+                int idx = start + i;
+                int ry = ly + i * (rowH + 6);
+                char left[48], name[180];
+                int focused = (idx == g_epSel);
+                if (focused) { kc_panel(g, rightX - 8, ry - 4, rightW, rowH, 8, KC_CARD); gfx_rect(g, rightX - 8, ry - 4, 6, rowH, KC_ACCENT); }
+                snprintf(left, sizeof(left), "T%dE%d", v->season, v->episode);
+                gfx_text(g, rightX + 10, ry + 14, left, 2, KC_ACCENT2);
+                snprintf(name, sizeof(name), "%s", v->title[0] ? v->title : "Episodio");
+                kc_clip(name, (int)sizeof(name), rightW - 140, 2);
+                gfx_text(g, rightX + 120, ry + 14, name, 2, focused ? KC_TXT : KC_MUT);
+            }
+        }
+    } else {
+        kc_panel(g, rightX, y + 360, 220, 54, 10, KC_ACCENT);
+        gfx_text(g, rightX + 28, y + 376, "X  Assistir", 3, KC_TXT);
+        if (strcmp(type, "series") == 0) gfx_text(g, rightX, y + 430, "Sem lista de episodios. X busca streams do titulo.", 2, KC_MUT);
+    }
+}
+
+static void kc_draw_streams(Gfx *g, uint64_t nowUs) {
+    int x = KC_HEAD_X;
+    int y = 150;
+    int w = 1920 - x - 56;
+    (void)nowUs;
+    gfx_text(g, x, y, "Streams", 4, KC_TXT);
+    gfx_text(g, x, y + 48, g_streamLabel[0] ? g_streamLabel : "Selecione um stream", 2, KC_MUT);
+
+    if (g_streamLoading) {
+        const char *dots = ((nowUs / 300000ULL) % 3 == 0) ? "." : (((nowUs / 300000ULL) % 3 == 1) ? ".." : "...");
+        char msg[180];
+        snprintf(msg, sizeof(msg), "Buscando streams em %d addons%s", g_streamNAddons, dots);
+        kc_text_center(g, x + w / 2, 500, msg, 3, KC_MUT);
+        return;
+    }
+    if (g_streamErr[0] && g_nstreams == 0) {
+        kc_panel(g, x + 120, 360, 1000, 220, 16, KC_CARD);
+        gfx_text(g, x + 170, 430, g_streamErr, 3, KC_TXT);
+        gfx_text(g, x + 170, 500, "O Voltar", 2, KC_MUT);
+        return;
+    }
+
+    {
+        int i;
+        int rowH = 96;
+        int shown = 7;
+        int start = g_streamScroll;
+        int ly = 240;
+        for (i = 0; i < shown && (start + i) < g_nstreams; i++) {
+            const kc_stream_t *st = &g_streams[start + i];
+            int idx = start + i;
+            int ry = ly + i * (rowH + 10);
+            int focused = (idx == g_streamSel);
+            char host[128]; host[0] = '\0';
+            const char *addonName = "Addon";
+            if (st->addonIdx >= 0 && kc_addon_at(st->addonIdx)) addonName = kc_addon_at(st->addonIdx)->name;
+            kc_url_host(st->url, host, (int)sizeof(host));
+
+            if (focused) { kc_panel(g, x, ry, w, rowH, 10, KC_CARD_HI); gfx_rect(g, x, ry, 6, rowH, KC_ACCENT); }
+            else kc_panel(g, x, ry, w, rowH, 10, KC_CARD);
+
+            gfx_text(g, x + 24, ry + 12, addonName, 2, KC_MUT);
+            gfx_text(g, x + 24 + gfx_text_w(addonName, 2) + 20, ry + 12, "Direto", 2, KC_GREEN);
+            if (host[0]) gfx_text(g, x + w - gfx_text_w(host, 2) - 24, ry + 12, host, 2, KC_DIM);
+
+            {
+                char line[220]; snprintf(line, sizeof(line), "%s", st->title[0] ? st->title : (st->name[0] ? st->name : "Stream"));
+                kc_clip(line, (int)sizeof(line), w - 60, 3);
+                gfx_text(g, x + 24, ry + 40, line, 3, KC_TXT);
+            }
+            if (st->description[0]) {
+                char d[220]; snprintf(d, sizeof(d), "%s", st->description); kc_clip(d, (int)sizeof(d), w - 60, 2);
+                gfx_text(g, x + 24, ry + 72, d, 2, KC_MUT);
+            }
+        }
+        if (g_nstreams > shown) {
+            char sc[64]; snprintf(sc, sizeof(sc), "%d/%d", g_streamSel + 1, g_nstreams);
+            gfx_text(g, x + w - gfx_text_w(sc, 2), y + 48, sc, 2, KC_MUT);
+        }
+    }
+}
+
 static void kc_draw_root(Gfx *g, uint64_t nowUs) {
     switch (g_c.tab) {
         case KC_TAB_MOVIES:
@@ -1045,6 +1408,7 @@ static void kc_draw_root(Gfx *g, uint64_t nowUs) {
             break;
     }
 }
+
 
 void kc_ui_init(void) {
     memset(&g_c, 0, sizeof(g_c));
@@ -1099,12 +1463,57 @@ void kc_ui_tick(uint64_t nowUs) {
                 snprintf(g_c.err, sizeof(g_c.err), "Falha ao carregar catalogo");
             }
             if (rep.body) free(rep.body);
+        } else if (rep.kind == KC_REQ_META && g_detailBatch > 0 && rep.batch == g_detailBatch) {
+            if (rep.ok && rep.body) {
+                if (kc_meta_parse((const char *)rep.body, rep.len, &g_detailTmp) == 0) {
+                    kc_meta_t fb = g_detail.meta;
+                    g_detail = g_detailTmp;
+                    if (!g_detail.meta.name[0] && fb.name[0]) snprintf(g_detail.meta.name, sizeof(g_detail.meta.name), "%s", fb.name);
+                    if (!g_detail.meta.poster[0] && fb.poster[0]) snprintf(g_detail.meta.poster, sizeof(g_detail.meta.poster), "%s", fb.poster);
+                    if (!g_detail.meta.background[0] && fb.background[0]) snprintf(g_detail.meta.background, sizeof(g_detail.meta.background), "%s", fb.background);
+                    if (!g_detail.meta.description[0] && fb.description[0]) snprintf(g_detail.meta.description, sizeof(g_detail.meta.description), "%s", fb.description);
+                    if (!g_detail.meta.releaseInfo[0] && fb.releaseInfo[0]) snprintf(g_detail.meta.releaseInfo, sizeof(g_detail.meta.releaseInfo), "%s", fb.releaseInfo);
+                    if (!g_detail.meta.runtime[0] && fb.runtime[0]) snprintf(g_detail.meta.runtime, sizeof(g_detail.meta.runtime), "%s", fb.runtime);
+                    if (g_detail.meta.ngenres == 0 && fb.ngenres > 0) { g_detail.meta.ngenres = fb.ngenres; memcpy(g_detail.meta.genres, fb.genres, sizeof(fb.genres)); }
+                    if (g_detail.meta.imdbRating <= 0 && fb.imdbRating > 0) g_detail.meta.imdbRating = fb.imdbRating;
+                    kc_build_seasons();
+                    g_detailErr[0] = '\0';
+                } else {
+                    snprintf(g_detailErr, sizeof(g_detailErr), "Detalhes indisponiveis (resposta invalida)");
+                }
+            } else {
+                snprintf(g_detailErr, sizeof(g_detailErr), "Detalhes indisponiveis (addon offline)");
+            }
+            if (rep.last) g_detailLoading = 0;
+            if (rep.body) free(rep.body);
+        } else if (rep.kind == KC_REQ_STREAMS && g_streamBatch > 0 && rep.batch == g_streamBatch) {
+            if (rep.ok && rep.body) {
+                int cnt = 0, ign = 0;
+                if (kc_streams_parse((const char *)rep.body, rep.len, rep.addonIdx, g_streamTmp, KC_MAX_STREAMS, &cnt, &ign) == 0) {
+                    int i;
+                    for (i = 0; i < cnt && g_nstreams < KC_MAX_STREAMS; i++) g_streams[g_nstreams++] = g_streamTmp[i];
+                    g_streamIgnored += ign;
+                } else {
+                    g_streamFailed++;
+                }
+            } else {
+                g_streamFailed++;
+            }
+            if (rep.last) {
+                g_streamLoading = 0;
+                if (g_nstreams == 0) {
+                    if (g_streamFailed > 0) snprintf(g_streamErr, sizeof(g_streamErr), "Falha ao buscar streams (addon offline?)");
+                    else snprintf(g_streamErr, sizeof(g_streamErr), "Nenhum link direto disponivel (torrents/P2P sao ignorados)");
+                }
+            }
+            if (rep.body) free(rep.body);
         } else {
             if (rep.body) free(rep.body);
         }
     }
     (void)nowUs;
 }
+
 
 void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act) {
     (void)held;
@@ -1172,7 +1581,7 @@ void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act)
 
     if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
         if (g_c.view != KC_VIEW_ROOT) {
-            g_c.view = KC_VIEW_ROOT; /* Task 12 refines per-view back */
+            kc_view_back();
             return;
         }
         if (g_c.tab == KC_TAB_LIVE && g_c.tvInChannels) {
@@ -1224,7 +1633,9 @@ void kc_ui_draw(Gfx *g, uint64_t nowUs) {
     draw_header(g);
 
     if (g_c.view == KC_VIEW_ROOT) kc_draw_root(g, nowUs);
-    else kc_draw_root(g, nowUs); /* Tasks 12+ draw details/streams */
+    else if (g_c.view == KC_VIEW_DETAILS) kc_draw_details(g, nowUs);
+    else if (g_c.view == KC_VIEW_STREAMS) kc_draw_streams(g, nowUs);
+    else kc_draw_root(g, nowUs);
 
     kc_draw_toast(g, nowUs);
     draw_hints(g);
@@ -1232,5 +1643,120 @@ void kc_ui_draw(Gfx *g, uint64_t nowUs) {
     if (g_c.confirmExit) draw_confirm_exit(g);
 }
 
-void kc_hud_draw(Gfx *g, int origin, uint64_t nowUs) { (void)g; (void)origin; (void)nowUs; }
-void kc_connecting_draw(Gfx *g, const char *status, uint64_t nowUs) { (void)g; (void)status; (void)nowUs; }
+void kc_hud_draw(Gfx *g, int origin, uint64_t nowUs) {
+    int W, H;
+    double cur = 0, dur = 0;
+    int paused;
+    int vw = 0, vh = 0, vhw = 0;
+    char title[160];
+    const char *state;
+    GfxColor stc;
+    (void)nowUs;
+    if (!g) return;
+    W = g->width; H = g->height;
+    player_progress(&cur, &dur);
+    paused = player_is_paused();
+
+    gfx_rect_a(g, 0, H - 210, W, 210, KC_INK, 150);
+    gfx_rect_a(g, 0, H - 140, W, 140, KC_INK, 170);
+
+    if (origin == KC_ORIGIN_IPTV) {
+        if (!httpd_chan_get(httpd_chan_current(), title, (int)sizeof(title), NULL, 0)) snprintf(title, sizeof(title), "TV ao Vivo");
+        state = "AO VIVO";
+        stc = KC_GREEN;
+    } else {
+        snprintf(title, sizeof(title), "%s", g_playTitle[0] ? g_playTitle : "Reproduzindo");
+        state = paused ? "Pausado" : "Reproduzindo";
+        stc = paused ? KC_GOLD : KC_TXT;
+    }
+    kc_clip(title, (int)sizeof(title), W - 160, 4);
+    kc_text_shadow(g, 80, H - 190, title, 4, KC_TXT);
+    gfx_circle_a(g, 86, H - 118, 6, stc, 255);
+    gfx_text(g, 104, H - 128, state, 3, stc);
+
+    if (player_video_info(&vw, &vh, &vhw)) {
+        char q[64];
+        const char *tier = vh >= 1000 ? "1080p" : (vh >= 700 ? "720p" : (vh >= 470 ? "480p" : "SD"));
+        snprintf(q, sizeof(q), "%s %s", tier, vhw ? "HW" : "SW");
+        gfx_text(g, 280, H - 128, q, 2, KC_MUT);
+    }
+
+    {
+        UiHint h[7]; int n = 0;
+        h[n].b = UI_CROSS; h[n++].label = paused ? "Continuar" : "Pausar";
+        h[n].b = UI_CIRCLE; h[n++].label = "Parar";
+        if (origin == KC_ORIGIN_IPTV) {
+            h[n].b = UI_UPDOWN; h[n++].label = "Canal";
+            h[n].b = UI_SQUARE; h[n++].label = "Favorito";
+        } else {
+            h[n].b = UI_LEFTRIGHT; h[n++].label = "15s";
+            h[n].b = UI_L1; h[n++].label = "-60s";
+            h[n].b = UI_R1; h[n++].label = "+60s";
+        }
+        h[n].b = UI_OPTIONS; h[n++].label = "Mais";
+        ui_hints(g, W - 80, H - 128, h, n, 2, KC_MUT, 2);
+    }
+
+    {
+        int barX = 80, barW = W - 160, barY = H - 70, barH = 8;
+        if (dur > 0) {
+            float p = (float)(cur / dur); if (p < 0) p = 0; if (p > 1) p = 1;
+            int fw = (int)(barW * p);
+            char curS[24], durS[24];
+            gfx_round_a(g, barX, barY, barW, barH, barH / 2, KC_LINE, 255);
+            if (fw > barH) gfx_round_a(g, barX, barY, fw, barH, barH / 2, KC_ACCENT, 255);
+            gfx_circle_a(g, barX + fw, barY + barH / 2, 10, KC_TXT, 255);
+            gfx_circle_a(g, barX + fw, barY + barH / 2, 4, KC_ACCENT, 255);
+            kc_fmt_time(cur, curS, (int)sizeof(curS));
+            kc_fmt_time(dur, durS, (int)sizeof(durS));
+            kc_text_shadow(g, barX, barY + 20, curS, 3, KC_TXT);
+            kc_text_shadow(g, barX + barW - gfx_text_w(durS, 3), barY + 20, durS, 3, KC_MUT);
+        } else if (!player_opening()) {
+            gfx_round_a(g, barX, barY, barW, barH, barH / 2, KC_ACCENT, 255);
+            gfx_text(g, barX, barY + 20, "AO VIVO", 3, KC_GREEN);
+        }
+    }
+
+    if (player_buffering()) {
+        int pw = 560, ph = 150, px = (W - pw) / 2, py = (H - ph) / 2 - 40;
+        char b[80];
+        gfx_round_a(g, px, py, pw, ph, 22, KC_CARD, 245);
+        gfx_rect(g, px, py, pw, 2, KC_LINE); gfx_rect(g, px, py + ph - 2, pw, 2, KC_LINE);
+        gfx_rect(g, px, py, 2, ph, KC_LINE); gfx_rect(g, px + pw - 2, py, 2, ph, KC_LINE);
+        snprintf(b, sizeof(b), "Bufferizando  %d%%", player_buffer_pct());
+        kc_text_center(g, px + pw / 2, py + 34, b, 4, KC_TXT);
+        {
+            int gx = px + 50, gy = py + 96, gw = pw - 100;
+            int fillw = gw * player_buffer_pct() / 100;
+            if (fillw < 0) fillw = 0; if (fillw > gw) fillw = gw;
+            gfx_round_a(g, gx, gy, gw, 10, 5, KC_LINE, 255);
+            if (fillw > 0) gfx_round_a(g, gx, gy, fillw, 10, 5, KC_ACCENT, 255);
+        }
+    }
+}
+
+void kc_connecting_draw(Gfx *g, const char *status, uint64_t nowUs) {
+    int phase;
+    char msg[220];
+    if (!g) return;
+    gfx_clear(g, KC_BG);
+    {
+        int cx = g->width / 2;
+        gfx_text_tr(g, cx - 170, 280, "KAOS", 6, KC_TXT, 3);
+        gfx_text_tr(g, cx - 170 + gfx_text_tr_w("KAOS", 6, 3) + 12, 280, "CINE", 6, KC_ACCENT, 3);
+    }
+    kc_panel(g, 550, 420, 820, 250, 24, KC_CARD);
+    kc_text_center(g, 960, 470, "Conectando ao stream...", 4, KC_TXT);
+    snprintf(msg, sizeof(msg), "%s", (status && status[0]) ? status : "Preparando reproducao");
+    kc_clip(msg, (int)sizeof(msg), 740, 2);
+    kc_text_center(g, 960, 540, msg, 2, KC_MUT);
+    phase = (int)((nowUs / 300000ULL) % 3);
+    gfx_circle_a(g, 930, 610, 7, phase == 0 ? KC_ACCENT : KC_LINE, 255);
+    gfx_circle_a(g, 960, 610, 7, phase == 1 ? KC_ACCENT : KC_LINE, 255);
+    gfx_circle_a(g, 990, 610, 7, phase == 2 ? KC_ACCENT : KC_LINE, 255);
+    {
+        UiHint h; h.b = UI_CIRCLE; h.label = "Cancelar";
+        ui_hints(g, 960, 700, &h, 1, 2, KC_MUT, 1);
+    }
+}
+

@@ -262,6 +262,41 @@ int kc_manifest_path(const char *url, char *out, int cap)
     return 0;
 }
 
+static int kc_ascii_lower(int c) {
+    return (c >= 'A' && c <= 'Z') ? (c + ('a' - 'A')) : c;
+}
+
+static int kc_starts_http(const char *url) {
+    if (!url) return 0;
+    if ((kc_ascii_lower((unsigned char)url[0]) == 'h') &&
+        (kc_ascii_lower((unsigned char)url[1]) == 't') &&
+        (kc_ascii_lower((unsigned char)url[2]) == 't') &&
+        (kc_ascii_lower((unsigned char)url[3]) == 'p')) {
+        if (url[4] == ':' && url[5] == '/' && url[6] == '/') return 7;
+        if (kc_ascii_lower((unsigned char)url[4]) == 's' &&
+            url[5] == ':' && url[6] == '/' && url[7] == '/') return 8;
+    }
+    return 0;
+}
+
+int kc_url_host(const char *url, char *out, int cap) {
+    const char *p, *end, *host, *at;
+    int n;
+    int off = kc_starts_http(url);
+    if (off <= 0 || !out || cap <= 0) return -1;
+    p = url + off;
+    end = p;
+    while (*end && *end != '/' && *end != '?' && *end != '#') end++;
+    host = p;
+    for (at = p; at < end; at++) { if (*at == '@') host = at + 1; }
+    n = (int)(end - host);
+    if (n <= 0 || n >= cap) return -1;
+    memcpy(out, host, (size_t)n);
+    out[n] = '\0';
+    return 0;
+}
+
+
 int kc_cache_victims(const uint64_t *mtimes, const uint8_t *used, int n,
                      int limit, int *victims, int maxVictims)
 {

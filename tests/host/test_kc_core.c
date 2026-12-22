@@ -53,6 +53,15 @@ int main(void) {
     CHECK(kc_cache_path("https://img/y.jpg", p2, sizeof p2) == 0 && strcmp(p1, p2) != 0);
     CHECK(kc_manifest_path("https://h/manifest.json", p1, sizeof p1) == 0 && strncmp(p1, "/data/kaoscine/manifests/", 25) == 0 && strcmp(p1 + strlen(p1) - 5, ".json") == 0);
 
+    CHECK(kc_url_host("https://img.example/x/manifest.json", out, sizeof out) == 0 && strcmp(out, "img.example") == 0);
+    CHECK(kc_url_host("HTTP://H.Example:7000/addon/manifest.json?t=1", out, sizeof out) == 0 && strcmp(out, "H.Example:7000") == 0);
+    CHECK(kc_url_host("https://user:pw@host/a", out, sizeof out) == 0 && strcmp(out, "host") == 0);
+    CHECK(kc_url_host("ftp://h/x", out, sizeof out) == -1);
+    CHECK(kc_url_host("https:///x", out, sizeof out) == -1);
+    CHECK(kc_url_host("https://h/a", out, 3) == -1);
+    CHECK(kc_url_host(NULL, out, sizeof out) == -1);
+
+
     { uint64_t mt[5] = {10, 50, 30, 40, 20}; uint8_t used[5] = {0,0,0,0,0}; int v[5] = {-1,-1,-1,-1,-1};
       uint8_t used2[5] = {1,0,0,0,0};
       CHECK(kc_cache_victims(mt, used, 5, 3, v, 5) == 2 && v[0] == 0 && v[1] == 4);

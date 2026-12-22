@@ -21,6 +21,7 @@ typedef struct {
     int  kind;
     char url[KC_URL_MAX];
     int  chan;
+    char title[160];
 } KcAction;
 
 void kc_ui_init(void);
@@ -32,6 +33,7 @@ void kc_ui_draw(Gfx *g, uint64_t nowUs);
 
 void kc_hud_draw(Gfx *g, int origin, uint64_t nowUs);
 void kc_connecting_draw(Gfx *g, const char *status, uint64_t nowUs);
+void kc_ui_note_play(const char *title);
 
 enum {
     KC_CHOOSE_NONE = 0,

@@ -695,11 +695,16 @@ static uint32_t options_menu_input(uint32_t pressed, int *statsOn) {
 // ---- playback error card ------------------------------------------------------
 // The player has always produced a specific message (expired link, 404, DRM...),
 // but the TV only flashed a toast. Keep it on screen with the two useful actions.
-static void draw_error_card(Gfx *g) {
+static void draw_error_card(Gfx *g, int cinema) {
     const char *msg = player_error_message();
     if (!msg || !msg[0]) return;
-    UiHint acts[] = { { UI_CROSS, "Try again" }, { UI_CIRCLE, "Dismiss" } };
-    ui_error_card(g, "Can't play this", msg, acts, 2);
+    if (cinema) {
+        UiHint acts[] = { { UI_CROSS, "Tentar de novo" }, { UI_CIRCLE, "Fechar" } };
+        ui_error_card(g, "Nao foi possivel reproduzir", msg, acts, 2);
+    } else {
+        UiHint acts[] = { { UI_CROSS, "Try again" }, { UI_CIRCLE, "Dismiss" } };
+        ui_error_card(g, "Can't play this", msg, acts, 2);
+    }
 }
 
 static void draw_hud(Gfx *g, PlaybackOrigin origin) {
@@ -1065,6 +1070,7 @@ int main(void) {
     // Not lastUrl -- httpd_last_push() is the bare media URL for /cast, so a
     // Referer/UA-gated CDN answered every retry with 403.
     char reconnectSpec[2048] = "";
+    char cinemaSpec[KC_URL_MAX] = "";
     const int MAX_RECONNECT = 30;     // ~give up after this many attempts
     uint64_t noUserSince = 0;         // first time we saw NO valid signed-in user (debounce)
     uint64_t scrubStart = 0, scrubStep = 0;   // continuous-scrub timing
@@ -1158,6 +1164,9 @@ int main(void) {
             KcAction act; memset(&act, 0, sizeof(act));
             kc_ui_input(pressed, held, now, &act); pressed = 0;
             if (act.kind == KC_ACT_PLAY_CINEMA) {
+                snprintf(cinemaSpec, sizeof(cinemaSpec), "%s", act.url);
+                kc_ui_note_play(act.title);
+                player_clear_error();
                 playbackOrigin = PLAYBACK_CINEMA; everDrew = 0; reconnecting = 0; reconnects = 0;
                 player_play_async(act.url); hudUntil = now + 5000000ULL;
             } else if (act.kind == KC_ACT_PLAY_IPTV) {
@@ -1182,9 +1191,23 @@ int main(void) {
         // Playback error card: X retries the same source, O dismisses.
         if (!player_started() && player_error_message()[0] && pressed) {
             if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-                const char *again = httpd_last_push();
+                char again[2048]; again[0] = '\0';
+                if (appMode == MODE_CINEMA) {
+                    if (playbackOrigin == PLAYBACK_IPTV) {
+                        httpd_chan_get(httpd_chan_current(), NULL, 0, again, (int)sizeof(again));
+                    } else {
+                        snprintf(again, sizeof(again), "%s", cinemaSpec);
+                    }
+                } else {
+                    const char *p = httpd_last_push();
+                    if (p) snprintf(again, sizeof(again), "%s", p);
+                }
                 player_clear_error();
-                if (again && again[0]) player_play_async(again);
+                if (again[0]) {
+                    player_play_async(again);
+                    everDrew = 0; reconnecting = 0; reconnects = 0;
+                    hudUntil = now + 5000000ULL;
+                }
                 pressed = 0;
             } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
                 player_clear_error(); pressed = 0;
@@ -1426,7 +1449,7 @@ int main(void) {
                     int c = httpd_chan_current(); httpd_chan_toggle_fav(c);
                     notify(httpd_chan_is_fav(c) ? "Added to favourites" : "Removed from favourites");
                 } else {
-                    player_seek(0); notify("Restarted from the beginning");
+                    player_seek(0); notify(playbackOrigin == PLAYBACK_CINEMA ? "Reiniciado do inicio" : "Restarted from the beginning");
                 }
             }
             if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
@@ -1436,6 +1459,17 @@ int main(void) {
             }
             if (pressed & ORBIS_PAD_BUTTON_L3) cycle_subtitles();
             if (pressed & ORBIS_PAD_BUTTON_R3) cycle_audio();
+        }
+
+        if (player_started() && playbackOrigin == PLAYBACK_CINEMA) {
+            if (player_can_seek()) {
+                if (pressed & ORBIS_PAD_BUTTON_LEFT)  { player_seek_relative(-15.0); hudUntil = sceKernelGetProcessTime() + 4000000ULL; }
+                if (pressed & ORBIS_PAD_BUTTON_RIGHT) { player_seek_relative(+15.0); hudUntil = sceKernelGetProcessTime() + 4000000ULL; }
+                if (pressed & ORBIS_PAD_BUTTON_L1)    { player_seek_relative(-60.0); hudUntil = sceKernelGetProcessTime() + 4000000ULL; }
+                if (pressed & ORBIS_PAD_BUTTON_R1)    { player_seek_relative(+60.0); hudUntil = sceKernelGetProcessTime() + 4000000ULL; }
+            }
+            pressed &= ~(ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT |
+                         ORBIS_PAD_BUTTON_L1 | ORBIS_PAD_BUTTON_R1 | ORBIS_PAD_BUTTON_TRIANGLE);
         }
 
         // In-app EXIT: TRIANGLE closes PS4 Cast back to the home menu via the
@@ -1597,46 +1631,52 @@ int main(void) {
                 else if (now - healthySince > 8000000ULL) reconnects = 0;  // stable -> reset budget
                 liveSource = player_is_live();   // only true live streams auto-reconnect
             } else if (!everDrew) {
-                gfx_vgrad(&g, 0, 0, g.width, g.height, BG_TOP, BG_BOT);
-                int pw = 720, ph = 264, px = (g.width - pw) / 2, py = (g.height - ph) / 2;
-                panel(&g, px, py, pw, ph, 24, SURF, 235);
-                icon_cast(&g, g.width / 2, py + 84, 96);
-                ctext(&g, py + 156, "Connecting...", 4, TXT, 0);
-                char st[200];
-                snprintf(st, sizeof(st), "%s", player_status());
-                ctext(&g, py + 212, st, 2, MUT, 0);
-                // The open runs off-thread now, so this loop keeps presenting:
-                // a cycling dot shows the receiver is alive (Circle still stops).
-                int phase = (int)((now / 300000ULL) % 3);
-                for (int d = 0; d < 3; d++)
-                    gfx_circle(&g, g.width / 2 + (d - 1) * 26, py + 244, 5, d == phase ? ACCENT : SURF2);
+                if (appMode == MODE_CINEMA && playbackOrigin != PLAYBACK_CAST) {
+                    kc_connecting_draw(&g, player_status(), now);
+                } else {
+                    gfx_vgrad(&g, 0, 0, g.width, g.height, BG_TOP, BG_BOT);
+                    int pw = 720, ph = 264, px = (g.width - pw) / 2, py = (g.height - ph) / 2;
+                    panel(&g, px, py, pw, ph, 24, SURF, 235);
+                    icon_cast(&g, g.width / 2, py + 84, 96);
+                    ctext(&g, py + 156, "Connecting...", 4, TXT, 0);
+                    char st[200];
+                    snprintf(st, sizeof(st), "%s", player_status());
+                    ctext(&g, py + 212, st, 2, MUT, 0);
+                    int phase = (int)((now / 300000ULL) % 3);
+                    for (int d = 0; d < 3; d++)
+                        gfx_circle(&g, g.width / 2 + (d - 1) * 26, py + 244, 5, d == phase ? ACCENT : SURF2);
+                }
             }
             // if !drew && everDrew: keep the previous frame (no black flicker)
 
             // Mid-playback stall: overlay a buffering panel on the held frame so
             // it's clear what's happening, with a live buffer gauge + controls.
             if (everDrew && player_buffering()) {
-                int pw = 560, ph = 188, px = (g.width - pw) / 2, py = (g.height - ph) / 2;
-                panel(&g, px, py, pw, ph, 22, INK, 225);
-                char b[80];
-                snprintf(b, sizeof(b), "Buffering  %d%%", player_buffer_pct());
-                ctext(&g, py + 38, b, 4, TXT, 0);
-                int gx = px + 50, gy = py + 106, gw = pw - 100, gh = 10;
-                gfx_round(&g, gx, gy, gw, gh, gh / 2, SURF2);
-                int fillw = gw * player_buffer_pct() / 100; if (fillw < 0) fillw = 0; if (fillw > gw) fillw = gw;
-                if (fillw > gh) gfx_round(&g, gx, gy, fillw, gh, gh / 2, ACCENT);
-                ctext(&g, py + 140,
-                      playbackOrigin == PLAYBACK_IPTV ? "Circle  stop      Down  channel guide"
-                                                      : "Circle  stop      Left  seek back",
-                      2, MUT, 0);
                 hudUntil = sceKernelGetProcessTime() + 2000000ULL;  // keep HUD visible too
+                if (!(appMode == MODE_CINEMA && playbackOrigin != PLAYBACK_CAST)) {
+                    int pw = 560, ph = 188, px = (g.width - pw) / 2, py = (g.height - ph) / 2;
+                    panel(&g, px, py, pw, ph, 22, INK, 225);
+                    char b[80];
+                    snprintf(b, sizeof(b), "Buffering  %d%%", player_buffer_pct());
+                    ctext(&g, py + 38, b, 4, TXT, 0);
+                    int gx = px + 50, gy = py + 106, gw = pw - 100, gh = 10;
+                    gfx_round(&g, gx, gy, gw, gh, gh / 2, SURF2);
+                    int fillw = gw * player_buffer_pct() / 100; if (fillw < 0) fillw = 0; if (fillw > gw) fillw = gw;
+                    if (fillw > gh) gfx_round(&g, gx, gy, fillw, gh, gh / 2, ACCENT);
+                    ctext(&g, py + 140,
+                          playbackOrigin == PLAYBACK_IPTV ? "Circle  stop      Down  channel guide"
+                                                          : "Circle  stop      Left  seek back",
+                          2, MUT, 0);
+                }
             }
 
             // The guide replaces the HUD while browsing, so only one control
             // surface is ever visible over playback.
             if (!guideOpen && !frozen &&
                 (!everDrew || player_is_paused() || sceKernelGetProcessTime() < hudUntil)) {
-                draw_hud(&g, playbackOrigin);
+                if (playbackOrigin == PLAYBACK_CINEMA) kc_hud_draw(&g, KC_ORIGIN_CINEMA, now);
+                else if (playbackOrigin == PLAYBACK_IPTV && appMode == MODE_CINEMA) kc_hud_draw(&g, KC_ORIGIN_IPTV, now);
+                else draw_hud(&g, playbackOrigin);
                 player_request_bar_clear();   // HUD scrubber/times sit on the bottom bar
             }
         } else if (!reconnecting) {
@@ -1694,7 +1734,7 @@ int main(void) {
             draw_options_menu(&g, statsOn);
             player_request_bar_clear();   // the panel can overlap a letterbox bar
         }
-        if (!player_started() && player_error_message()[0]) draw_error_card(&g);
+        if (!player_started() && player_error_message()[0]) draw_error_card(&g, appMode == MODE_CINEMA && playbackOrigin != PLAYBACK_CAST);
 
         gfx_present(&g, frameID++);
     }
