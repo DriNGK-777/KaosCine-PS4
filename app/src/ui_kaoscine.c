@@ -1,3 +1,4 @@
+﻿#include "trace.h"
 #include "ui_kaoscine.h"
 #include "kc_theme.h"
 #include "ime.h"
@@ -291,12 +292,13 @@ static struct {
     int tvSel;
     int tvScroll;
 
-    /* Catalog grid (Movies/Series) */
+    /* Catalog grid (Movies/Series/Live addon catalog) */
     kc_catalog_ref_t refs[32];
     int nrefs;
     int refSel;
     int batch; /* 0-based page index */
     int loading;
+    int catalogBatch;
     kc_meta_t metas[KC_MAX_METAS];
     int nmetas;
     int col;
@@ -443,6 +445,7 @@ static void kc_tv_clamp_scroll(void) {
 }
 
 static const char *kc_tab_type(KcTab tab) {
+    if (tab == KC_TAB_LIVE) return "tv";
     return (tab == KC_TAB_SERIES) ? "series" : "movie";
 }
 
@@ -452,6 +455,7 @@ static void kc_grid_reset(void) {
     g_c.row = 0;
     g_c.scrollRow = 0;
     g_c.err[0] = '\0';
+    g_c.catalogBatch = 0;
 }
 
 static void kc_load_catalog(uint64_t nowUs) {
@@ -464,9 +468,12 @@ static void kc_load_catalog(uint64_t nowUs) {
     r = &g_c.refs[g_c.refSel];
     g_c.loading = 1;
     g_c.err[0] = '\0';
-    if (kc_request_catalog(r->addonIdx, r->type, r->id, "", g_c.batch * 100) < 0) {
+    trace_mark("kc catalog load tab=%d ref=%d/%d type=%s id=%s addon=%d", (int)g_c.tab, g_c.refSel, g_c.nrefs, r->type, r->id, r->addonIdx);
+    g_c.catalogBatch = kc_request_catalog(r->addonIdx, r->type, r->id, "", g_c.batch * 100);
+    if (g_c.catalogBatch <= 0) {
         g_c.loading = 0;
         snprintf(g_c.err, sizeof(g_c.err), "Falha ao pedir catalogo");
+        trace_mark("kc catalog load enqueue fail");
     }
 }
 
@@ -507,19 +514,19 @@ void kc_ui_start_search(void) {
 }
 
 static void kc_tab_enter(KcTab tab) {
-    if (tab == KC_TAB_LIVE) {
-        int rc = httpd_chan_rail_count();
-        if (g_c.tvRailSel < 0) g_c.tvRailSel = 0;
-        if (rc > 0 && g_c.tvRailSel >= rc) g_c.tvRailSel = rc - 1;
-        if (rc > 0) httpd_chan_rail_select(g_c.tvRailSel);
-        if (httpd_chan_count() == 0) g_c.tvInChannels = 0;
-        g_c.tvSel = 0;
-        g_c.tvScroll = 0;
-        kc_tv_clamp_scroll();
-        return;
-    }
-    if (tab == KC_TAB_MOVIES || tab == KC_TAB_SERIES) {
+    if (tab == KC_TAB_MOVIES || tab == KC_TAB_SERIES || tab == KC_TAB_LIVE) {
         kc_catalog_enter(tab, 0);
+        if (tab == KC_TAB_LIVE && g_c.nrefs <= 0) {
+            /* no addon TV catalog: keep old iptv/freetv screen */
+            int rc = httpd_chan_rail_count();
+            if (g_c.tvRailSel < 0) g_c.tvRailSel = 0;
+            if (rc > 0 && g_c.tvRailSel >= rc) g_c.tvRailSel = rc - 1;
+            if (rc > 0) httpd_chan_rail_select(g_c.tvRailSel);
+            if (httpd_chan_count() == 0) g_c.tvInChannels = 0;
+            g_c.tvSel = 0;
+            g_c.tvScroll = 0;
+            kc_tv_clamp_scroll();
+        }
         return;
     }
     if (tab == KC_TAB_SEARCH) {
@@ -680,6 +687,7 @@ static void kc_open_streams(const char *id, const char *label, uint64_t nowUs) {
     snprintf(g_streamLabel, sizeof(g_streamLabel), "%s", label ? label : "");
     snprintf(g_streamId, sizeof(g_streamId), "%s", id ? id : "");
     if (g_detail.meta.type[0]) snprintf(g_streamType, sizeof(g_streamType), "%s", g_detail.meta.type);
+    else if (g_c.tab == KC_TAB_LIVE) snprintf(g_streamType, sizeof(g_streamType), "tv");
     else snprintf(g_streamType, sizeof(g_streamType), "%s", (g_c.tab == KC_TAB_SERIES) ? "series" : "movie");
     n = kc_addons_stream_capable(g_streamType, g_streamId, idxs, KC_MAX_ADDONS);
     g_streamNAddons = n;
@@ -717,6 +725,7 @@ static void kc_input_catalog(uint32_t pressed, uint64_t nowUs, KcAction *act) {
             g_c.refSel = (g_c.refSel + 1) % g_c.nrefs;
             g_c.batch = 0;
             kc_grid_reset();
+            trace_mark("kc catalog switch square ref=%d/%d", g_c.refSel, g_c.nrefs);
             kc_load_catalog(nowUs);
             return;
         }
@@ -724,6 +733,7 @@ static void kc_input_catalog(uint32_t pressed, uint64_t nowUs, KcAction *act) {
             g_c.refSel = (g_c.refSel + g_c.nrefs - 1) % g_c.nrefs;
             g_c.batch = 0;
             kc_grid_reset();
+            trace_mark("kc catalog switch l2 ref=%d/%d", g_c.refSel, g_c.nrefs);
             kc_load_catalog(nowUs);
             return;
         }
@@ -731,6 +741,7 @@ static void kc_input_catalog(uint32_t pressed, uint64_t nowUs, KcAction *act) {
             g_c.refSel = (g_c.refSel + 1) % g_c.nrefs;
             g_c.batch = 0;
             kc_grid_reset();
+            trace_mark("kc catalog switch r2 ref=%d/%d", g_c.refSel, g_c.nrefs);
             kc_load_catalog(nowUs);
             return;
         }
@@ -983,7 +994,11 @@ static void kc_input_tab(uint32_t pressed, uint32_t held, uint64_t nowUs, KcActi
     (void)held;
     if (g_c.view == KC_VIEW_DETAILS) { kc_input_details(pressed, nowUs, act); return; }
     if (g_c.view == KC_VIEW_STREAMS) { kc_input_streams(pressed, nowUs, act); return; }
-    if (g_c.tab == KC_TAB_LIVE) { kc_input_live(pressed, nowUs, act); return; }
+    if (g_c.tab == KC_TAB_LIVE) {
+        if (g_c.nrefs > 0) kc_input_catalog(pressed, nowUs, act);
+        else kc_input_live(pressed, nowUs, act);
+        return;
+    }
     if (g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES) { kc_input_catalog(pressed, nowUs, act); return; }
     if (g_c.tab == KC_TAB_SEARCH) { kc_input_search(pressed, nowUs, act); return; }
     if (g_c.tab == KC_TAB_ADDONS) { kc_input_addons(pressed, nowUs, act); return; }
@@ -1113,6 +1128,13 @@ static void draw_hints(Gfx *g) {
         h[n].b = UI_CROSS;  h[n++].label = "Abrir";
         h[n].b = UI_CIRCLE; h[n++].label = "Voltar";
         h[n].b = UI_UPDOWN; h[n++].label = "Navegar";
+    } else if (g_c.tab == KC_TAB_LIVE && g_c.nrefs > 0) {
+        h[n].b = UI_CROSS;      h[n++].label = "Detalhes";
+        h[n].b = UI_SQUARE;     h[n++].label = "Catalogo";
+        h[n].b = UI_TRIANGLE;   h[n++].label = "Buscar";
+        h[n].b = UI_CIRCLE;     h[n++].label = "Voltar";
+        h[n].b = UI_L1;         h[n++].label = "Aba";
+        h[n].b = UI_R1;         h[n++].label = "Aba";
     } else if (g_c.tab == KC_TAB_LIVE && !g_c.tvInChannels) {
         h[n].b = UI_CROSS;     h[n++].label = "Abrir";
         h[n].b = UI_SQUARE;    h[n++].label = "Canais gratis";
@@ -1814,7 +1836,8 @@ static void kc_draw_root(Gfx *g, uint64_t nowUs) {
             kc_draw_catalog(g, nowUs);
             break;
         case KC_TAB_LIVE:
-            kc_draw_live(g, nowUs);
+            if (g_c.nrefs > 0) kc_draw_catalog(g, nowUs);
+            else kc_draw_live(g, nowUs);
             break;
         case KC_TAB_SEARCH:
             kc_draw_search(g, nowUs);
@@ -1917,6 +1940,11 @@ void kc_ui_tick(uint64_t nowUs) {
 
     while (kc_poll_reply(&rep)) {
         if (rep.kind == KC_REQ_CATALOG) {
+            if (g_c.catalogBatch == 0 || rep.batch != g_c.catalogBatch) {
+                trace_mark("kc catalog drop batch=%d want=%d", rep.batch, g_c.catalogBatch);
+                if (rep.body) free(rep.body);
+                continue;
+            }
             g_c.loading = 0;
             if (rep.ok && rep.body) {
                 int count = 0;
@@ -1925,13 +1953,16 @@ void kc_ui_tick(uint64_t nowUs) {
                     g_c.col = 0; g_c.row = 0; g_c.scrollRow = 0;
                     g_c.err[0] = '\0';
                     if (count == 0) snprintf(g_c.err, sizeof(g_c.err), "Catalogo vazio");
+                    trace_mark("kc catalog ok count=%d tab=%d", count, (int)g_c.tab);
                 } else {
                     g_c.nmetas = 0;
                     snprintf(g_c.err, sizeof(g_c.err), "Falha ao ler catalogo");
+                    trace_mark("kc catalog parse fail len=%d", rep.len);
                 }
             } else {
                 g_c.nmetas = 0;
                 snprintf(g_c.err, sizeof(g_c.err), "Falha ao carregar catalogo");
+                trace_mark("kc catalog fetch fail ok=%d len=%d", rep.ok, rep.len);
             }
             if (rep.body) free(rep.body);
         } else if (rep.kind == KC_REQ_META && g_detailBatch > 0 && rep.batch == g_detailBatch) {
@@ -2019,7 +2050,7 @@ void kc_ui_tick(uint64_t nowUs) {
                 }
             }
             if (rep.ok && g_c.view == KC_VIEW_ROOT &&
-                (g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES) && g_c.nrefs <= 0) {
+                (g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES || g_c.tab == KC_TAB_LIVE) && g_c.nrefs <= 0) {
                 kc_catalog_enter(g_c.tab, nowUs);
             }
             if (rep.body) free(rep.body);
