@@ -488,7 +488,7 @@ static void draw_hints(Gfx *g) {
 static void draw_confirm_exit(Gfx *g) {
     int w = 620, h = 230;
     int x = (1920 - w) / 2, y = (1080 - h) / 2;
-    UiHint h[2];
+    UiHint btns[2];
     gfx_round_a(g, 0, 0, 1920, 1080, 0, KC_BG, 140);
     kc_panel(g, x, y, w, h, 16, KC_CARD);
     gfx_rect(g, x, y, w, 2, KC_LINE);
@@ -496,9 +496,9 @@ static void draw_confirm_exit(Gfx *g) {
     gfx_rect(g, x, y, 2, h, KC_LINE);
     gfx_rect(g, x + w - 2, y, 2, h, KC_LINE);
     kc_text_center(g, x + w / 2, y + 54, "Sair do aplicativo?", 4, KC_TXT);
-    h[0].b = UI_CROSS;  h[0].label = "Sim";
-    h[1].b = UI_CIRCLE; h[1].label = "Nao";
-    ui_hints(g, x + w / 2, y + 150, h, 2, 2, KC_MUT, 1);
+    btns[0].b = UI_CROSS;  btns[0].label = "Sim";
+    btns[1].b = UI_CIRCLE; btns[1].label = "Nao";
+    ui_hints(g, x + w / 2, y + 150, btns, 2, 2, KC_MUT, 1);
 }
 
 static void kc_draw_root(Gfx *g) {
