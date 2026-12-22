@@ -13,7 +13,7 @@
 #ifndef PS4CAST_OPENQ_H
 #define PS4CAST_OPENQ_H
 
-#define OPENQ_SPEC_MAX 2048
+#define OPENQ_SPEC_MAX 2600
 
 enum { OPENQ_NONE = 0, OPENQ_PLAY = 1, OPENQ_STOP = 2 };
 

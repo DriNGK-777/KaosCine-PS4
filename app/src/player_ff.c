@@ -750,7 +750,7 @@ static int play_open(const char *url, int requestedHeadstart, double resumeSec) 
     g_playStage = "enter";
     unsigned vfGen0 = tls_verify_failure(NULL, 0, NULL);
     uint64_t swt0 = sceKernelGetProcessTime();   // channel-switch stage timing (-> g_swDiag, shown in /status)
-    char requested[2048];
+    char requested[2600];
     snprintf(requested, sizeof(requested), "%s", url ? url : "");
     // Tear the old stream down FIRST (it used to follow the page resolve). Every
     // fetch owner is joined by then, which is the only safe point to clear aseg's
@@ -765,14 +765,14 @@ static int play_open(const char *url, int requestedHeadstart, double resumeSec) 
     uint64_t swtStop = sceKernelGetProcessTime();
     if (open_cancelled()) return OPEN_RC_CANCELLED;   // a newer request owns what comes next
     snprintf(g_status, sizeof(g_status), "connecting");
-    char startUrl[2048];
+    char startUrl[2600];
     urlopt_apply(requested, startUrl, sizeof(startUrl));   // "url|Referer=..&User-Agent=.." -> clean url + headers
     int forceHls = strcmp(urlopt_kind(), "hls") == 0;
     const char *spec = requested;   // what a reopen must replay (see g_playSpec)
     // A page URL (what you get from a site whose player shows a blob:) is not
     // playable. Fetch it and dig the manifest out, then adopt the Referer the CDN
     // will demand. Sites that build the URL in JS still need the DevTools route.
-    char resolved[2048];
+    char resolved[2600];
     if (!forceHls && resolve_is_page(startUrl)) {
         g_playStage = "resolve";
         snprintf(g_status, sizeof(g_status), "resolving page");

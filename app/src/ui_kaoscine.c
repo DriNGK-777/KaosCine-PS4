@@ -658,6 +658,7 @@ static void kc_build_seasons(void) {
     for (i = 0; i < g_detail.nvideos && g_nseasons < (int)(sizeof(g_seasons)/sizeof(g_seasons[0])); i++) {
         int s = g_detail.videos[i].season;
         int pos = g_nseasons;
+        if (s <= 0) s = 1;
         for (j = 0; j < g_nseasons; j++) {
             if (g_seasons[j] == s) { pos = -1; break; }
             if (g_seasons[j] > s) { pos = j; break; }
@@ -667,13 +668,21 @@ static void kc_build_seasons(void) {
         g_seasons[pos] = s;
         g_nseasons++;
     }
+    /* fallback: if videos exist but no season parsed, group as season 1 */
+    if (g_nseasons == 0 && g_detail.nvideos > 0) {
+        g_seasons[0] = 1; g_nseasons = 1;
+    }
 }
 
 static int kc_season_eps(int *out, int max) {
     int n = 0, i;
+    int want;
     if (g_nseasons <= 0 || g_season < 0 || g_season >= g_nseasons) return 0;
+    want = g_seasons[g_season];
     for (i = 0; i < g_detail.nvideos && n < max; i++) {
-        if (g_detail.videos[i].season == g_seasons[g_season]) out[n++] = i;
+        int s = g_detail.videos[i].season;
+        if (s <= 0) s = 1;
+        if (s == want) out[n++] = i;
     }
     return n;
 }
@@ -2127,6 +2136,7 @@ void kc_ui_tick(uint64_t nowUs) {
                     if (g_detail.meta.ngenres == 0 && fb.ngenres > 0) { g_detail.meta.ngenres = fb.ngenres; memcpy(g_detail.meta.genres, fb.genres, sizeof(fb.genres)); }
                     if (g_detail.meta.imdbRating <= 0 && fb.imdbRating > 0) g_detail.meta.imdbRating = fb.imdbRating;
                     kc_build_seasons();
+                    trace_mark("kc meta videos=%d seasons=%d type=%s", g_detail.nvideos, g_nseasons, g_detail.meta.type);
                     g_detailErr[0] = '\0';
                 } else {
                     snprintf(g_detailErr, sizeof(g_detailErr), "Detalhes indisponiveis (resposta invalida)");
@@ -2468,4 +2478,6 @@ void kc_connecting_draw(Gfx *g, const char *status, uint64_t nowUs) {
         ui_hints(g, 960, 700, &h, 1, 2, KC_MUT, 1);
     }
 }
+
+
 

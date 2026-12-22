@@ -866,7 +866,7 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
             }
             return -3;
         }
-        if (status == 403 && c->stream && urlopt_has_page_headers()) {
+        if ((status == 401 || status == 403) && c->stream && urlopt_has_page_headers()) {
             // Browser extensions can observe the outer page before the exact
             // manifest request headers arrive. Some CDNs reject that incorrect
             // context but intentionally accept no Referer/Origin. Retry clean
@@ -897,10 +897,10 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
             snprintf(c->d.badPath, sizeof(c->d.badPath), "%s", c->path);
             if (c->stream) g_diagCh = c;
             conn_close(c); c->kaAlive = 0;
-            // Retry an HTTPS 403 once through the native PS4 HTTP/TLS stack. A
+            // Retry an HTTPS 401/403 once through the native PS4 HTTP/TLS stack. A
             // successful retry pins only this host to SceHttp; all other origins
             // stay on the established BearSSL path.
-            if (c->tlsmode && status == 403) {
+            if (c->tlsmode && (status == 401 || status == 403)) {
                 int native_status = 0;
                 int native_rc = native_fetch(c, cur, outBuf, outLen, &native_status);
                 if (native_rc == 0 && (native_status == 200 || native_status == 206)) {

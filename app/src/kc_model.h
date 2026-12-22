@@ -103,8 +103,9 @@ typedef struct {
     char title[KC_ID_MAX];
     char description[160];
     char url[KC_STREAM_URL_MAX];
-    char headers[384]; /* urlopt key=value&... (Referer/User-Agent/Origin/Cookie) */
+    char headers[512]; /* urlopt key=value&... forwarded request headers */
     int addonIdx;
 } kc_stream_t;
 
 #endif
+

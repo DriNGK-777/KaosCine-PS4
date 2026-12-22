@@ -3,13 +3,13 @@
 #include <string.h>
 #include <stdio.h>
 
-static char g_hdrs[768];
-static char g_hdrsNoPage[768];
+static char g_hdrs[1024];
+static char g_hdrsNoPage[1024];
 // The same two sets without Cookie, for requests to a host outside the
 // cookie's scope (a redirect or segment on an unrelated host). Precomputed so
 // the fetch threads only ever read these buffers.
-static char g_hdrsNoCookie[768];
-static char g_hdrsNoPageNoCookie[768];
+static char g_hdrsNoCookie[1024];
+static char g_hdrsNoPageNoCookie[1024];
 static char g_origin[256];        // host of the URL the options were given for
 static char g_kind[16];
 static int g_pageHeadersEnabled = 1;
@@ -71,28 +71,47 @@ static int decode_value(const char *src, int len, char *out, int cap) {
     return o;
 }
 
-// Only headers that make sense to forge per-source. Anything else is ignored so a
-// malformed list can't inject arbitrary request headers.
-static const char *canon_header(const char *k, int klen) {
-    struct { const char *in; const char *out; } map[] = {
-        { "referer",     "Referer"     },
-        { "referrer",    "Referer"     },
-        { "origin",      "Origin"      },
-        { "user-agent",  "User-Agent"  },
-        { "cookie",      "Cookie"      },
-    };
-    for (unsigned i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
-        if ((int)strlen(map[i].in) == klen) {
-            int same = 1;
-            for (int j = 0; j < klen; j++) {
-                char a = k[j], b = map[i].in[j];
-                if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
-                if (a != b) { same = 0; break; }
-            }
-            if (same) return map[i].out;
-        }
+static int hdr_eq(const char *k, int klen, const char *lit) {
+    int i, llen = (int)strlen(lit);
+    if (klen != llen) return 0;
+    for (i = 0; i < klen; i++) {
+        char a = k[i], b = lit[i];
+        if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+        if (a != b) return 0;
     }
-    return 0;
+    return 1;
+}
+
+// Only safe per-source headers. Unknown safe names are normalized (Title-Case)
+// and allowed; hop-by-hop / dangerous headers are denied.
+static const char *canon_header(const char *k, int klen) {
+    static char out[64];
+    int i, o = 0, up = 1;
+    if (!k || klen <= 0 || klen >= (int)sizeof(out)) return 0;
+    if (hdr_eq(k, klen, "referer") || hdr_eq(k, klen, "referrer")) return "Referer";
+    if (hdr_eq(k, klen, "origin")) return "Origin";
+    if (hdr_eq(k, klen, "user-agent")) return "User-Agent";
+    if (hdr_eq(k, klen, "cookie")) return "Cookie";
+    if (hdr_eq(k, klen, "accept")) return "Accept";
+    if (hdr_eq(k, klen, "accept-language")) return "Accept-Language";
+    /* deny hop-by-hop / dangerous headers */
+    if (hdr_eq(k, klen, "host") || hdr_eq(k, klen, "content-length") ||
+        hdr_eq(k, klen, "transfer-encoding") || hdr_eq(k, klen, "connection") ||
+        hdr_eq(k, klen, "upgrade") || hdr_eq(k, klen, "proxy-authorization") ||
+        hdr_eq(k, klen, "proxy-connection") || hdr_eq(k, klen, "keep-alive") ||
+        hdr_eq(k, klen, "te") || hdr_eq(k, klen, "trailer") ||
+        hdr_eq(k, klen, "expect")) return 0;
+    for (i = 0; i < klen; i++) {
+        char c = k[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-')) return 0;
+        if (o >= (int)sizeof(out) - 1) return 0;
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        if (up && c >= 'a' && c <= 'z') out[o++] = (char)(c - 'a' + 'A');
+        else out[o++] = c;
+        up = (c == '-');
+    }
+    out[o] = '\0';
+    return out[0] ? out : 0;
 }
 
 void urlopt_apply(const char *in, char *urlOut, int urlCap) {

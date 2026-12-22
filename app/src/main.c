@@ -1075,8 +1075,8 @@ int main(void) {
     // What a reconnect replays: the dropped stream's own spec, options intact.
     // Not lastUrl -- httpd_last_push() is the bare media URL for /cast, so a
     // Referer/UA-gated CDN answered every retry with 403.
-    char reconnectSpec[2048] = "";
-    char cinemaSpec[2048] = "";
+    char reconnectSpec[2600] = "";
+    char cinemaSpec[2600] = "";
     char cinemaContentId[KC_ID_MAX] = "";
     char cinemaVideoId[KC_ID_MAX] = "";
     char cinemaContentType[16] = "";
@@ -1232,7 +1232,7 @@ int main(void) {
         // Playback error card: X retries the same source, O dismisses.
         if (!player_started() && player_error_message()[0] && pressed) {
             if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-                char again[2048]; again[0] = '\0';
+                char again[2600]; again[0] = '\0';
                 if (appMode == MODE_CINEMA) {
                     if (playbackOrigin == PLAYBACK_IPTV) {
                         httpd_chan_get(httpd_chan_current(), NULL, 0, again, (int)sizeof(again));

@@ -377,24 +377,66 @@ int kc_meta_parse(const char *json, int len, kc_meta_detail_t *out)
     fill_meta(&out->meta, meta);
 
     videos = obj_get(meta, "videos");
+    if (!cJSON_IsArray(videos)) videos = obj_get(meta, "episodes");
+    if (!cJSON_IsArray(videos)) videos = obj_get(root, "videos");
+    if (!cJSON_IsArray(videos)) videos = obj_get(root, "episodes");
     if (cJSON_IsArray(videos)) {
         cJSON_ArrayForEach(it, videos) {
-            const cJSON *id, *season, *episode;
+            const cJSON *id, *season, *episode, *name;
             kc_video_t *v;
             if (out->nvideos >= KC_MAX_VIDEOS) break;
             if (!cJSON_IsObject(it)) continue;
             id = obj_get(it, "id");
-            if (!is_nonempty_str(id)) continue;
             v = &out->videos[out->nvideos];
             memset(v, 0, sizeof *v);
-            copy_str(v->id, (int)sizeof v->id, id);
+            if (is_nonempty_str(id)) copy_str(v->id, (int)sizeof v->id, id);
             season = obj_get(it, "season");
             episode = obj_get(it, "episode");
-            v->season = cJSON_IsNumber(season) ? (int)season->valuedouble : 0;
-            v->episode = cJSON_IsNumber(episode) ? (int)episode->valuedouble : 0;
+            if (!cJSON_IsNumber(season) && !cJSON_IsString(season)) {
+                const cJSON *s2 = obj_get(it, "seasonNumber");
+                if (s2) season = s2;
+            }
+            if (!cJSON_IsNumber(episode) && !cJSON_IsString(episode)) {
+                const cJSON *e2 = obj_get(it, "number");
+                if (!e2) e2 = obj_get(it, "episodeNumber");
+                if (e2) episode = e2;
+            }
+            if (cJSON_IsNumber(season)) v->season = (int)season->valuedouble;
+            else if (cJSON_IsString(season) && season->valuestring) v->season = atoi(season->valuestring);
+            if (cJSON_IsNumber(episode)) v->episode = (int)episode->valuedouble;
+            else if (cJSON_IsString(episode) && episode->valuestring) v->episode = atoi(episode->valuestring);
+            /* fallback: parse "...:<season>:<episode>" from id */
+            if ((v->season == 0 || v->episode == 0) && v->id[0]) {
+                const char *p = v->id + strlen(v->id);
+                int parts = 0;
+                int nums[3] = {0,0,0};
+                /* scan backwards for :number:number */
+                const char *end = p;
+                while (p > v->id && parts < 3) {
+                    const char *q = p - 1;
+                    while (q > v->id && *q != ':') q--;
+                    if (*q == ':') {
+                        char tmp[24]; size_t n = (size_t)(end - (q + 1));
+                        if (n > 0 && n < sizeof(tmp)) { memcpy(tmp, q+1, n); tmp[n]=' '; nums[parts++] = atoi(tmp); }
+                        end = q; p = q;
+                    } else break;
+                }
+                if (parts >= 2) {
+                    /* nums[0]=episode, nums[1]=season (from end) */
+                    if (v->episode == 0) v->episode = nums[0];
+                    if (v->season == 0) v->season = nums[1];
+                }
+            }
             copy_str(v->title, (int)sizeof v->title, obj_get(it, "title"));
+            if (!v->title[0]) {
+                name = obj_get(it, "name");
+                if (is_nonempty_str(name)) copy_str(v->title, (int)sizeof v->title, name);
+            }
             copy_str(v->thumbnail, (int)sizeof v->thumbnail, obj_get(it, "thumbnail"));
-            out->nvideos++;
+            if (!v->thumbnail[0]) copy_str(v->thumbnail, (int)sizeof v->thumbnail, obj_get(it, "poster"));
+            /* keep entry if it has any useful identity */
+            if (v->id[0] || v->season != 0 || v->episode != 0 || v->title[0])
+                out->nvideos++;
         }
     }
 
@@ -446,12 +488,37 @@ static int kc_ieq(const char *a, const char *b)
 
 static const char *kc_hdr_key(const char *k)
 {
+    static char out[64];
+    int i, o = 0, up = 1;
     if (!k) return NULL;
     if (kc_ieq(k, "referer") || kc_ieq(k, "referrer")) return "Referer";
     if (kc_ieq(k, "origin")) return "Origin";
     if (kc_ieq(k, "user-agent")) return "User-Agent";
     if (kc_ieq(k, "cookie")) return "Cookie";
-    return NULL;
+    if (kc_ieq(k, "accept")) return "Accept";
+    if (kc_ieq(k, "accept-language")) return "Accept-Language";
+    if (kc_ieq(k, "accept-encoding")) return "Accept-Encoding";
+    if (kc_ieq(k, "range")) return "Range";
+    /* deny hop-by-hop / dangerous */
+    if (kc_ieq(k, "host") || kc_ieq(k, "content-length") ||
+        kc_ieq(k, "transfer-encoding") || kc_ieq(k, "connection") ||
+        kc_ieq(k, "upgrade") || kc_ieq(k, "proxy-authorization") ||
+        kc_ieq(k, "proxy-connection") || kc_ieq(k, "keep-alive") ||
+        kc_ieq(k, "te") || kc_ieq(k, "trailer") || kc_ieq(k, "expect"))
+        return NULL;
+    /* allow other safe token header names (normalized Title-Case) */
+    for (i = 0; k[i]; i++) {
+        char c = k[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-')) return NULL;
+        if (o >= (int)sizeof(out) - 1) return NULL;
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        if (up && c >= 'a' && c <= 'z') out[o++] = (char)(c - 'a' + 'A');
+        else out[o++] = c;
+        up = (c == '-');
+    }
+    if (o == 0) return NULL;
+    out[o] = '\0';
+    return out;
 }
 
 static void kc_stream_headers(const cJSON *item, char *out, int cap)
@@ -462,23 +529,54 @@ static void kc_stream_headers(const cJSON *item, char *out, int cap)
     out[0] = '\0';
     if (!cJSON_IsObject(item)) return;
     bh = obj_get(item, "behaviorHints");
-    if (!cJSON_IsObject(bh)) return;
-    ph = obj_get(bh, "proxyHeaders");
-    if (!cJSON_IsObject(ph)) return;
-    req = obj_get(ph, "request");
-    if (cJSON_IsObject(req)) ph = req;
-    for (it = ph->child; it; it = it->next) {
-        const char *key = kc_hdr_key(it->string);
-        const char *val = cJSON_IsString(it) ? it->valuestring : NULL;
-        if (!key || !val || !val[0]) continue;
-        if (len > 0) {
-            if (len + 2 >= cap) break;
-            out[len++] = '&'; out[len] = '\0';
+    if (cJSON_IsObject(bh)) {
+        ph = obj_get(bh, "proxyHeaders");
+        if (cJSON_IsObject(ph)) {
+            req = obj_get(ph, "request");
+            if (cJSON_IsObject(req)) ph = req;
+            for (it = ph->child; it; it = it->next) {
+                const char *key = kc_hdr_key(it->string);
+                const char *val = cJSON_IsString(it) ? it->valuestring : NULL;
+                if (!key || !val || !val[0]) continue;
+                if (len > 0) { if (len + 2 >= cap) break; out[len++] = '&'; out[len] = '\0'; }
+                if (kc_append_enc(out, cap, &len, key) != 0) { out[0] = '\0'; return; }
+                if (len + 2 >= cap) { out[0] = '\0'; return; }
+                out[len++] = '='; out[len] = '\0';
+                if (kc_append_enc(out, cap, &len, val) != 0) { out[0] = '\0'; return; }
+            }
         }
-        if (kc_append_enc(out, cap, &len, key) != 0) { out[0] = '\0'; return; }
-        if (len + 2 >= cap) { out[0] = '\0'; return; }
-        out[len++] = '='; out[len] = '\0';
-        if (kc_append_enc(out, cap, &len, val) != 0) { out[0] = '\0'; return; }
+        /* Some addons place headers in behaviorHints.headers. */
+        if (len == 0) {
+            const cJSON *bh2 = obj_get(bh, "headers");
+            if (cJSON_IsObject(bh2)) {
+                for (it = bh2->child; it; it = it->next) {
+                    const char *key = kc_hdr_key(it->string);
+                    const char *val = cJSON_IsString(it) ? it->valuestring : NULL;
+                    if (!key || !val || !val[0]) continue;
+                    if (len > 0) { if (len + 2 >= cap) break; out[len++] = '&'; out[len] = '\0'; }
+                    if (kc_append_enc(out, cap, &len, key) != 0) { out[0] = '\0'; return; }
+                    if (len + 2 >= cap) { out[0] = '\0'; return; }
+                    out[len++] = '='; out[len] = '\0';
+                    if (kc_append_enc(out, cap, &len, val) != 0) { out[0] = '\0'; return; }
+                }
+            }
+        }
+    }
+    /* Some addons place headers at top level. */
+    if (len == 0) {
+        const cJSON *th = obj_get(item, "headers");
+        if (cJSON_IsObject(th)) {
+            for (it = th->child; it; it = it->next) {
+                const char *key = kc_hdr_key(it->string);
+                const char *val = cJSON_IsString(it) ? it->valuestring : NULL;
+                if (!key || !val || !val[0]) continue;
+                if (len > 0) { if (len + 2 >= cap) break; out[len++] = '&'; out[len] = '\0'; }
+                if (kc_append_enc(out, cap, &len, key) != 0) { out[0] = '\0'; return; }
+                if (len + 2 >= cap) { out[0] = '\0'; return; }
+                out[len++] = '='; out[len] = '\0';
+                if (kc_append_enc(out, cap, &len, val) != 0) { out[0] = '\0'; return; }
+            }
+        }
     }
     out[len] = '\0';
 }
@@ -639,3 +737,7 @@ int kc_addons_text_build(const kc_addon_t *a, int n, char *out, int cap)
     free(text);
     return (int)len;
 }
+
+
+
+
