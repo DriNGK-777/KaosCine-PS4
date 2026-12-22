@@ -26,7 +26,7 @@ pkg="dist/KaosCine_PS4_13.52.pkg"
 sha="$(shasum -a 256 "$pkg" | awk '{print $1}')"
 size="$(du -h "$pkg" | cut -f1)"
 
-if ! grep -q "Built package: \`$pkg\`" STEERING.md; then
+if ! grep -q "^## v$VER: release" STEERING.md; then
     tmp="$(mktemp)"
     {
         echo

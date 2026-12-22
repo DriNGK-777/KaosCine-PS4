@@ -523,7 +523,6 @@ def main() -> int:
             return 1
 
     host_ip = args.host or find_host_ip()
-    ver = current_version()
     pkg = Path(args.pkg or ROOT / "dist" / "KaosCine_PS4_13.52.pkg")
     if not pkg.exists():
         raise SystemExit(f"missing package: {pkg}")
