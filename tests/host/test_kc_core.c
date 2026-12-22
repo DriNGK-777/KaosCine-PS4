@@ -62,8 +62,8 @@ int main(void) {
     { KcText t; kc_text_init(&t, 5, "A\xC3\xA7\xC3\xA3o");
       CHECK(strcmp(t.buf, "A\xC3\xA7\xC3\xA3") == 0 && t.len == 5);
       CHECK(kc_text_backspace(&t) == 1 && strcmp(t.buf, "A\xC3\xA7") == 0);
-      CHECK(kc_text_insert(&t, "bcd") == 1 && strcmp(t.buf, "A\xC3\xA7bc") == 0);
-      CHECK(kc_text_insert(&t, "e") == 0 && strcmp(t.buf, "A\xC3\xA7bc") == 0);
+      CHECK(kc_text_insert(&t, "bcd") == 1 && strcmp(t.buf, "A\xC3\xA7" "bc") == 0);
+      CHECK(kc_text_insert(&t, "e") == 0 && strcmp(t.buf, "A\xC3\xA7" "bc") == 0);
       kc_text_init(&t, 8, "");
       CHECK(kc_text_insert(&t, "A\xC3\xA7\xC3\xA3o") == 1 && strcmp(t.buf, "A\xC3\xA7\xC3\xA3o") == 0);
       CHECK(kc_text_backspace(&t) == 1 && strcmp(t.buf, "A\xC3\xA7\xC3\xA3") == 0); }
