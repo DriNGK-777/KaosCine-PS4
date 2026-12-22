@@ -328,6 +328,16 @@ static int g_addonAdding = 0;
 static int g_addonPending = -1;
 static char g_addonErr[160];
 
+static int kc_addon_preset_available(char *urlOut, int cap) {
+    int n = kc_private_preset_count();
+    int i;
+    for (i = 0; i < n; i++) {
+        if (kc_private_preset_installed(i)) continue;
+        if (kc_private_preset_manifest(i, urlOut, cap) == 0) return 1;
+    }
+    return 0;
+}
+
 
 static kc_meta_detail_t g_detail, g_detailTmp;
 static int g_detailLoading, g_detailBatch;
@@ -911,6 +921,26 @@ static void kc_input_addons(uint32_t pressed, uint64_t nowUs, KcAction *act) {
         return;
     } else if (pressed & ORBIS_PAD_BUTTON_CROSS) {
         if (g_addonSel == 0) {
+            char presetUrl[KC_URL_MAX];
+            if (kc_addon_preset_available(presetUrl, (int)sizeof(presetUrl))) {
+                int rc = kc_addon_add(presetUrl);
+                g_addonErr[0] = '\0';
+                if (rc == 0) {
+                    int cnt = kc_addon_count();
+                    int k;
+                    g_addonPending = -1;
+                    for (k = 0; k < cnt; k++) {
+                        const kc_addon_t *a = kc_addon_at(k);
+                        if (a && strcmp(a->url, presetUrl) == 0) { g_addonPending = k; break; }
+                    }
+                    kc_toast("Instalando addon...", nowUs);
+                } else if (rc == -2) {
+                    snprintf(g_addonErr, sizeof(g_addonErr), "Addon ja adicionado ou limite de 16 addons atingido");
+                } else {
+                    snprintf(g_addonErr, sizeof(g_addonErr), "Falha ao instalar addon incluido");
+                }
+                return;
+            }
             ime_open("URL do manifest", "https://", KC_URL_MAX - 1);
             g_addonAdding = 1;
             g_addonErr[0] = '\0';
@@ -1653,6 +1683,11 @@ static void kc_draw_addons(Gfx *g, uint64_t nowUs) {
     /* add line */
     {
         int focused = (g_c.focus == 0 && g_addonSel == 0);
+        char presetUrl[KC_URL_MAX];
+        char presetHost[128];
+        int hasPreset = kc_addon_preset_available(presetUrl, (int)sizeof(presetUrl));
+        presetHost[0] = '\0';
+        if (hasPreset) kc_url_host(presetUrl, presetHost, (int)sizeof(presetHost));
         kc_panel(g, x, y, w, rowH, 16, focused ? KC_CARD_HI : KC_CARD);
         if (focused) {
             gfx_rect(g, x, y, 6, rowH, KC_ACCENT);
@@ -1666,9 +1701,18 @@ static void kc_draw_addons(Gfx *g, uint64_t nowUs) {
             gfx_rect(g, x + w - 2, y, 2, rowH, KC_LINE);
         }
         gfx_round_a(g, x + 24, y + 24, 36, 36, 18, KC_ACCENT, 255);
-        gfx_text(g, x + 35, y + 28, "+", 3, KC_BG);
-        gfx_text(g, x + 82, y + 28, "Adicionar addon", 3, KC_TXT);
-        gfx_text(g, x + w - 300, y + 34, "X  Informar URL do manifest", 2, KC_MUT);
+        if (hasPreset) gfx_text(g, x + 35, y + 28, "v", 3, KC_BG);
+        else gfx_text(g, x + 35, y + 28, "+", 3, KC_BG);
+        if (hasPreset) {
+            char line[200];
+            snprintf(line, sizeof(line), "Instalar addon incluido (%s)", presetHost[0] ? presetHost : "addon");
+            kc_clip(line, (int)sizeof(line), w - 520, 3);
+            gfx_text(g, x + 82, y + 28, line, 3, KC_TXT);
+            gfx_text(g, x + w - 300, y + 34, "X  Instalar agora", 2, KC_ACCENT);
+        } else {
+            gfx_text(g, x + 82, y + 28, "Adicionar addon", 3, KC_TXT);
+            gfx_text(g, x + w - 300, y + 34, "X  Informar URL do manifest", 2, KC_MUT);
+        }
     }
 
     if (g_addonErr[0]) {
@@ -1676,9 +1720,14 @@ static void kc_draw_addons(Gfx *g, uint64_t nowUs) {
     }
 
     if (n <= 0) {
+        char presetUrl[KC_URL_MAX];
+        int hasPreset = kc_addon_preset_available(presetUrl, (int)sizeof(presetUrl));
         kc_panel(g, x, 330, 1100, 220, 16, KC_CARD);
         gfx_text(g, x + 42, 386, "Nenhum addon instalado", 4, KC_TXT);
-        gfx_text(g, x + 42, 454, "Pressione X em \"Adicionar addon\" e informe a URL do addon ou manifest.json", 2, KC_MUT);
+        if (hasPreset)
+            gfx_text(g, x + 42, 454, "Pressione X em \"Instalar addon incluido\" para instalar", 2, KC_MUT);
+        else
+            gfx_text(g, x + 42, 454, "Pressione X em \"Adicionar addon\" e informe a URL do addon ou manifest.json", 2, KC_MUT);
     } else {
         int listY = 296;
         int itemH = 104;
@@ -1968,6 +2017,10 @@ void kc_ui_tick(uint64_t nowUs) {
                         kc_toast("Falha ao carregar o manifest (URL ou rede)", nowUs);
                     }
                 }
+            }
+            if (rep.ok && g_c.view == KC_VIEW_ROOT &&
+                (g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES) && g_c.nrefs <= 0) {
+                kc_catalog_enter(g_c.tab, nowUs);
             }
             if (rep.body) free(rep.body);
         } else {

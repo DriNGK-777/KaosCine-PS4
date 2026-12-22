@@ -403,6 +403,39 @@ int kc_addon_find(const char *url) {
     return found;
 }
 
+int kc_private_preset_count(void) {
+    static const char *const priv[] = KC_PRIVATE_ADDONS;
+    int n = 0;
+    while (priv[n]) n++;
+    return n;
+}
+
+int kc_private_preset_manifest(int idx, char *out, int cap) {
+    static const char *const priv[] = KC_PRIVATE_ADDONS;
+    char base[KC_URL_MAX];
+    if (!out || cap <= 0 || idx < 0 || !priv[idx]) return -1;
+    if (kc_manifest_base(priv[idx], base, (int)sizeof(base)) != 0) return -1;
+    if (snprintf(out, (size_t)cap, "%s/manifest.json", base) >= cap) return -1;
+    return 0;
+}
+
+int kc_private_preset_installed(int idx) {
+    static const char *const priv[] = KC_PRIVATE_ADDONS;
+    char base[KC_URL_MAX];
+    char manifestUrl[KC_URL_MAX];
+    int found = 0;
+    if (idx < 0 || !priv[idx]) return 0;
+    if (kc_manifest_base(priv[idx], base, (int)sizeof(base)) != 0) return 0;
+    if (snprintf(manifestUrl, sizeof(manifestUrl), "%s/manifest.json", base) >= (int)sizeof(manifestUrl)) return 0;
+    if (!g_ready) return 0;
+    scePthreadMutexLock(&g_mtx);
+    for (int i = 0; i < g_n; i++) {
+        if (strcmp(g_addons[i].url, manifestUrl) == 0 || strcmp(g_addons[i].base, base) == 0) { found = 1; break; }
+    }
+    scePthreadMutexUnlock(&g_mtx);
+    return found;
+}
+
 int kc_addon_add(const char *manifestUrl) {
     char url[KC_URL_MAX];
     char base[KC_URL_MAX];

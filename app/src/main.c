@@ -31,6 +31,7 @@
 #include "wallclock.h"
 #include "logo.h"
 #include "httpd_channels.h"
+#include "kc_addons.h"
 #endif
 
 #ifndef BOOT_MINIMAL
@@ -1045,6 +1046,7 @@ int main(void) {
     netmon_start(PORT);
     epg_start();      // programme guide: waits for a network and a guide link itself
     logo_init();      // channel logos: fetched and decoded on their own thread
+    kc_addons_init(); // KaosCine addon store + background worker (seeds private addon)
     char ip[32] = "";
     unsigned ipGen = ~0u;
     int net_ok = 0;

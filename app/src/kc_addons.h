@@ -25,6 +25,11 @@ int kc_addon_find(const char *url);
 int kc_addon_remove(int idx);       // 0 ok, -1 invalid index
 int kc_addon_toggle(int idx);       // new enabled state, -1 invalid index
 
+// Addons embedded at build time (private header); count is 0 on public builds.
+int kc_private_preset_count(void);
+int kc_private_preset_manifest(int idx, char *out, int cap); // 0 ok, full manifest URL
+int kc_private_preset_installed(int idx);
+
 // One catalog a UI can open, flattened across enabled addons.
 typedef struct {
     int addonIdx;
