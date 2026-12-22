@@ -1081,11 +1081,11 @@ void kc_ui_tick(uint64_t nowUs) {
     kc_reply_t rep;
     poster_tick();
     while (kc_poll_reply(&rep)) {
-        if (rep.type == KC_REQ_CATALOG) {
+        if (rep.kind == KC_REQ_CATALOG) {
             g_c.loading = 0;
-            if (rep.ok && rep.data) {
+            if (rep.ok && rep.body) {
                 int count = 0;
-                if (kc_catalog_parse((const char *)rep.data, rep.len, g_c.metas, KC_MAX_METAS, &count) == 0) {
+                if (kc_catalog_parse((const char *)rep.body, rep.len, g_c.metas, KC_MAX_METAS, &count) == 0) {
                     g_c.nmetas = count;
                     g_c.col = 0; g_c.row = 0; g_c.scrollRow = 0;
                     g_c.err[0] = '\0';
@@ -1098,9 +1098,9 @@ void kc_ui_tick(uint64_t nowUs) {
                 g_c.nmetas = 0;
                 snprintf(g_c.err, sizeof(g_c.err), "Falha ao carregar catalogo");
             }
-            if (rep.data) free(rep.data);
+            if (rep.body) free(rep.body);
         } else {
-            if (rep.data) free(rep.data);
+            if (rep.body) free(rep.body);
         }
     }
     (void)nowUs;
