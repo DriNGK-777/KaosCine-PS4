@@ -1051,7 +1051,7 @@ int main(void) {
     const int MAX_RECONNECT = 30;     // ~give up after this many attempts
     uint64_t noUserSince = 0;         // first time we saw NO valid signed-in user (debounce)
     uint64_t scrubStart = 0, scrubStep = 0;   // continuous-scrub timing
-    int homeSel = 0, railSel = 0, inChannels = 0;  // home browser: bouquet level -> channel level
+    int homeSel = 0, railSel = 0;  // home browser state kept for channel guide/player
     int guideOpen = 0;
     AppMode appMode = MODE_CHOOSE;
     kc_ui_init();
@@ -1454,7 +1454,6 @@ int main(void) {
                 httpd_chan_rail_select(railSel);
                 homeSel = chan_filtered_pos(httpd_chan_current());
                 if (homeSel < 0) homeSel = 0;
-                inChannels = 1;
             } else {
                 httpd_chan_set_current(-1);
             }
