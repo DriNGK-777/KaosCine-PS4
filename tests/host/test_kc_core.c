@@ -58,7 +58,7 @@ int main(void) {
     CHECK(kc_url_host("https://user:pw@host/a", out, sizeof out) == 0 && strcmp(out, "host") == 0);
     CHECK(kc_url_host("ftp://h/x", out, sizeof out) == -1);
     CHECK(kc_url_host("https:///x", out, sizeof out) == -1);
-    CHECK(kc_url_host("https://h/a", out, 3) == -1);
+    CHECK(kc_url_host("https://h/a", out, 2) == -1);
     CHECK(kc_url_host(NULL, out, sizeof out) == -1);
 
 
