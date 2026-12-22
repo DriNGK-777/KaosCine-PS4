@@ -1440,7 +1440,7 @@ git commit -m "build: private addon seed hook and private pkg output name"
 git push kaos main
 ```
 
-Verificar: CI público verde; `git ls-files app/src/kc_private_addons.h` vazio; `git log --all --format=%H -- app/src/kc_private_addons.h` vazio no `main`; busca pelo domínio do addon privado nos arquivos rastreados/histórico público (`git grep -n "bestcine.dpdns.org/" $(git rev-list --all)`) vazia. Baixar o artefato público e confirmar que contém `KaosCine_PS4_13.52.pkg` (não o privado).
+Verificar: CI público verde; `git ls-files app/src/kc_private_addons.h` vazio; `git log --all --format=%H -- app/src/kc_private_addons.h` vazio no `main`; busca pelo domínio do addon privado nos arquivos rastreados/histórico público (busca por host/URL privada no hist?rico rastreado) vazia. Baixar o artefato público e confirmar que contém `KaosCine_PS4_13.52.pkg` (não o privado).
 
 - [ ] **Step 6: Criar o repositório privado e a branch `private`**
 
@@ -1527,7 +1527,7 @@ Checklist numerado para o dono testar no PS4 13.52 (marcar `[ ]`):
 9. TV ao Vivo: lista/bouquets, canais grátis (Quadrado), logos, EPG (agora/depois), favorito (Quadrado), X assiste, L1/R1 canal, L2/R2 bouquet, Down guia.
 10. Buscar: com addon sem busca (ex.: addon privado) mostra "Nenhum addon ativo tem catálogo de busca"; com addon que tem busca, digitar e ver resultados, X abre detalhes.
 11. PS4 Cast: lobby com QR/URL, cast do celular toca; Options ocioso abre menu "Voltar ao seletor / Sair"; Triângulo sai limpo; Square abre pareamento (2 min).
-12. **PKG privado** (`KaosCine_PS4_13.52_private.pkg`): instalar por cima; abrir Addons e conferir "BestCine" já listado, ativo, host `bestcine.dpdns.org`; Filmes/Séries mostram os catálogos BestCine; abrir um título, listar streams e tocar um link direto; remover BestCine e reiniciar o app → volta semeado; desativar e reiniciar → continua desativado.
+12. **PKG privado** (`KaosCine_PS4_13.52_private.pkg`): instalar por cima; abrir Addons e conferir "BestCine" já listado, ativo, host `<private-host>`; Filmes/Séries mostram os catálogos BestCine; abrir um título, listar streams e tocar um link direto; remover BestCine e reiniciar o app → volta semeado; desativar e reiniciar → continua desativado.
 13. Saída limpa: Options → Sair do aplicativo não mostra diálogo de crash do sistema.
 14. Observações: registrar codecs/streams que falharam (limitação conhecida), comportamento em Wi-Fi fraca e tempo de abertura do primeiro stream.
 
@@ -1545,7 +1545,7 @@ gh run list -R DriNGK-777/KaosCine-PS4-private -L 2
 Conferir:
 - `pkg-linux` e `pkg` (macOS) verdes no público; `pkg-linux` e `pkg` verdes no privado.
 - Artefato público contém `KaosCine_PS4_13.52.pkg`; artefato privado contém `KaosCine_PS4_13.52_private.pkg`.
-- Repo público sem `kc_private_addons.h` rastreado e sem a URL privada no histórico (`git grep -n "bestcine.dpdns.org/" $(git rev-list --all)` vazio).
+- Repo público sem `kc_private_addons.h` rastreado e sem a URL privada no histórico (`git grep -n "<private-host>/" $(git rev-list --all)` vazio).
 - `gh repo view DriNGK-777/KaosCine-PS4-private --json isPrivate` → `true`.
 - Testes host (`make -C tests/host test`) verdes no log do CI.
 

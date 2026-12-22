@@ -23,7 +23,7 @@ jobs:
         run: brew install llvm lld nasm
 
       - name: Fetch OpenOrbis toolchain
-        run: scripts/fetch-toolchain.sh
+        run: bash scripts/fetch-toolchain.sh
 
       - name: Restore portlibs sources
         uses: actions/cache@v4
@@ -32,7 +32,7 @@ jobs:
           key: portlibs-src-v1
 
       - name: Fetch portlibs sources
-        run: ./portlibs/fetch.sh
+        run: bash ./portlibs/fetch.sh
 
       - name: Restore built portlibs
         uses: actions/cache@v4
@@ -43,13 +43,13 @@ jobs:
           key: portlibs-build-${{ runner.os }}-${{ hashFiles('portlibs/build-*.sh', 'portlibs/src/*.tar.*') }}
 
       - name: Build BearSSL
-        run: ./portlibs/build-bearssl.sh
+        run: bash ./portlibs/build-bearssl.sh
 
       - name: Build FFmpeg
-        run: ./portlibs/build-ffmpeg-616.sh
+        run: bash ./portlibs/build-ffmpeg-616.sh
 
       - name: Build KaosCine pkg
-        run: ./build.sh WERROR=1
+        run: bash ./build.sh WERROR=1
 
       - name: Run host unit tests
         run: make -C tests/host test
@@ -81,12 +81,12 @@ jobs:
       - name: Install toolchain deps
         run: sudo apt-get update && sudo apt-get install -y clang lld nasm python3 curl xz-utils build-essential llvm
       - name: Fetch OpenOrbis toolchain
-        run: scripts/fetch-toolchain.sh
+        run: bash scripts/fetch-toolchain.sh
       - name: Restore portlibs sources
         uses: actions/cache@v4
         with: { path: portlibs/src, key: portlibs-src-v1 }
       - name: Fetch portlibs sources
-        run: ./portlibs/fetch.sh
+        run: bash ./portlibs/fetch.sh
       - name: Restore built portlibs
         uses: actions/cache@v4
         with:
@@ -95,13 +95,13 @@ jobs:
             portlibs/ffmpeg
           key: portlibs-build-${{ runner.os }}-${{ hashFiles('portlibs/build-*.sh', 'portlibs/src/*.tar.*') }}
       - name: Build BearSSL
-        run: ./portlibs/build-bearssl.sh
+        run: bash ./portlibs/build-bearssl.sh
       - name: Build FFmpeg
-        run: ./portlibs/build-ffmpeg-616.sh
+        run: bash ./portlibs/build-ffmpeg-616.sh
       - name: Run host unit tests
         run: make -C tests/host test
       - name: Build KaosCine pkg
-        run: ./build.sh WERROR=1
+        run: bash ./build.sh WERROR=1
       - name: Upload pkg artifact
         uses: actions/upload-artifact@v4
         with:
