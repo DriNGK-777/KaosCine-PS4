@@ -21,7 +21,7 @@ if [ "$NOBUILD" != "-n" ]; then
     ./build.sh
 fi
 
-pkg="dist/PS4-Cast-v$VER.pkg"
+pkg="dist/KaosCine_PS4_13.52.pkg"
 [ -f "$pkg" ] || { echo "missing $pkg" >&2; exit 1; }
 sha="$(shasum -a 256 "$pkg" | awk '{print $1}')"
 size="$(du -h "$pkg" | cut -f1)"

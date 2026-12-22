@@ -64,7 +64,7 @@ make -B -C payloads/ps4cast-dpi >/tmp/ps4cast_dpi_payload_build.log 2>&1 || {
 echo "[4/5] install/update v$VER and verify AppInstUtil completion"
 free_ports
 python3 -u scripts/push-goldhen-dpi.py \
-  --host "$HOST" --ps4 "$PS4" --pkg "dist/PS4-Cast-v$VER.pkg" \
+  --host "$HOST" --ps4 "$PS4" --pkg "dist/KaosCine_PS4_13.52.pkg" \
   --payload "$DPI_PAYLOAD" --agent-port 9192 --ready-timeout 180 \
   --rearm-wait "${PS4CAST_REARM_WAIT:-180}" \
   2>&1 | tee /tmp/ps4cast_dpi_deploy.log

@@ -7,7 +7,7 @@ PS4=${PS4_IP:-192.168.1.253}; HOST=${HOST_IP:-192.168.1.139}
 
 ./build.sh >/tmp/ps4cast_build.log 2>&1 || { echo "BUILD FAILED"; tail -25 /tmp/ps4cast_build.log; exit 1; }
 VER="$(awk -F':= *' '/^VERSION/{gsub(/[ \t]/,"",$2);print $2}' app/Makefile)"
-PKG="PS4-Cast-v${VER}.pkg"
+PKG="dist/KaosCine_PS4_13.52.pkg"
 echo "Built $PKG  (title: PS4 Cast $VER)"
 
 scripts/close-ps4cast.sh || true

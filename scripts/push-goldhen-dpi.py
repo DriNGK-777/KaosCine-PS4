@@ -524,7 +524,7 @@ def main() -> int:
 
     host_ip = args.host or find_host_ip()
     ver = current_version()
-    pkg = Path(args.pkg or ROOT / "dist" / f"PS4-Cast-v{ver}.pkg")
+    pkg = Path(args.pkg or ROOT / "dist" / "KaosCine_PS4_13.52.pkg")
     if not pkg.exists():
         raise SystemExit(f"missing package: {pkg}")
     if not args.payload.exists():
