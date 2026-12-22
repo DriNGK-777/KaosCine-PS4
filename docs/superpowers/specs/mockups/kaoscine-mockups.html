@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>KaosCine PS4 — mockups</title>
+<style>
+  :root{
+    --bg:#0B0B0E; --panel:#16161D; --panel2:#1D1D26; --line:#262630;
+    --txt:#F2F2F5; --mut:#8A8A96; --dim:#5E5E6B; --red:#E50914; --red2:#FF2A35;
+    --green:#2ECC71; --blue:#5B8CFF;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{background:#000;}
+  body{font-family:"Segoe UI Variable Display","Segoe UI",Arial,sans-serif; color:var(--txt);}
+  .screen{position:relative; width:1920px; height:1080px; overflow:hidden; background:var(--bg);}
+  .cond{font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;}
+
+  /* ---------- sidebar ---------- */
+  .side{position:absolute; left:0; top:0; width:300px; height:1080px; background:#0E0E13; border-right:1px solid #1B1B23;}
+  .brand{margin:54px 0 0 34px; font-size:38px; font-weight:800; letter-spacing:2px;}
+  .brand span{color:var(--red);}
+  .brand-sub{margin:6px 0 0 36px; font-size:14px; letter-spacing:6px; color:var(--dim); font-weight:600;}
+  .nav{margin-top:64px;}
+  .nav-item{position:relative; display:flex; align-items:center; gap:18px; height:62px; padding-left:36px; font-size:24px; font-weight:600; color:var(--mut);}
+  .nav-item svg{width:26px; height:26px; flex:none;}
+  .nav-item.active{background:var(--panel); color:#fff;}
+  .nav-item.active::before{content:""; position:absolute; left:0; top:0; width:6px; height:62px; background:var(--red);}
+  .nav-item.active svg{color:var(--red2);}
+  .side-foot{position:absolute; left:0; bottom:34px; width:300px;}
+  .clock{padding-left:36px; font-size:17px; letter-spacing:3px; color:var(--dim); font-weight:600; margin-bottom:14px;}
+  .side-foot .nav-item{height:54px; font-size:21px; border-top:1px solid #1B1B23;}
+
+  /* ---------- hints ---------- */
+  .hints{position:absolute; right:52px; bottom:24px; display:flex; gap:34px; align-items:center; font-size:20px; color:var(--mut); font-weight:600;}
+  .hints .h{display:flex; align-items:center; gap:10px;}
+  .g{font-weight:800; font-size:22px; line-height:1;}
+  .g.x{color:#57A5FF;} .g.o{color:#FF5D5D;} .g.s{color:#F27BD8;} .g.t{color:#39D98A;}
+  .key{font-size:15px; font-weight:800; letter-spacing:1px; background:#22222C; color:#D8D8E2; border-radius:6px; padding:4px 9px;}
+
+  /* ---------- main header ---------- */
+  .head{position:absolute; left:356px; top:42px; right:56px;}
+  .head h1{font-size:46px; font-weight:800; letter-spacing:-0.5px;}
+  .head .sub{margin-top:8px; display:flex; align-items:center; gap:16px; font-size:21px; color:var(--mut); font-weight:600;}
+  .chip{background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:6px 18px; color:var(--txt); font-size:19px;}
+  .chip.act{background:var(--red); border-color:var(--red); color:#fff;}
+  .chip .ar{color:var(--mut); margin:0 8px;}
+  .head .right{margin-left:auto; color:var(--dim); font-size:18px; display:flex; gap:10px; align-items:center;}
+
+  /* ---------- posters ---------- */
+  .grid{position:absolute; left:356px; top:176px; display:grid; grid-template-columns:repeat(5,232px); column-gap:30px; row-gap:22px;}
+  .card{width:232px;}
+  .poster{position:relative; width:232px; height:348px; border-radius:14px; overflow:hidden; background:#222; box-shadow:0 10px 26px rgba(0,0,0,.55);}
+  .card.focus .poster{outline:4px solid var(--red); outline-offset:5px; box-shadow:0 18px 46px rgba(229,9,20,.38); transform:scale(1.015);}
+  .poster .ttl{position:absolute; left:16px; right:16px; bottom:16px; font-weight:800; font-size:23px; line-height:1.02; text-transform:uppercase; letter-spacing:.4px; text-shadow:0 2px 10px rgba(0,0,0,.6); font-family:"Bahnschrift","Segoe UI",Arial,sans-serif;}
+  .poster .tag{position:absolute; left:16px; top:14px; font-size:12px; letter-spacing:3px; font-weight:700; opacity:.8;}
+  .poster .img{position:absolute; inset:0;}
+  .ctitle{margin-top:11px; font-size:19px; line-height:1.25; color:var(--mut); font-weight:600; height:47px; overflow:hidden;}
+  .card.focus .ctitle{color:#fff;}
+  .badge{position:absolute; right:12px; top:12px; background:rgba(11,11,14,.78); color:#fff; font-size:12px; font-weight:800; letter-spacing:1px; border-radius:6px; padding:4px 8px;}
+
+  /* ---------- posters art (pure CSS) ---------- */
+  .p1{background:radial-gradient(circle at 50% 38%, #ffb36b 0 9%, #e0341f 10% 17%, transparent 18%), linear-gradient(180deg,#3b0d12 0%,#180a10 55%,#08080c 100%);}
+  .p2{background:linear-gradient(180deg,#0d2233 0%,#14405a 45%,#071018 100%);}
+  .p2::after{content:""; position:absolute; left:0; right:0; bottom:70px; height:110px; background:repeating-linear-gradient(90deg,#0a1620 0 14px,transparent 14px 22px); opacity:.9;}
+  .p3{background:linear-gradient(160deg,#2a0d3f 0%,#6a1e8a 45%,#12081b 100%);}
+  .p3::after{content:""; position:absolute; left:28px; right:28px; top:70px; height:120px; border:3px solid rgba(255,90,220,.8); box-shadow:0 0 26px rgba(255,60,200,.8), inset 0 0 18px rgba(255,60,200,.6); border-radius:6px;}
+  .p4{background:linear-gradient(180deg,#3c2410 0%,#c56a1e 52%,#2a1608 100%);}
+  .p4::after{content:""; position:absolute; left:0; right:0; top:170px; height:90px; background:linear-gradient(180deg,transparent,#1a0e05);}
+  .p5{background:linear-gradient(180deg,#07160f 0%,#144a2c 55%,#05100a 100%);}
+  .p5::after{content:""; position:absolute; left:34px; right:34px; top:60px; height:170px; background:repeating-linear-gradient(100deg,transparent 0 12px,rgba(120,255,170,.14) 12px 17px);}
+  .p6{background:radial-gradient(circle at 70% 26%, #cfe4ff 0 2%, transparent 3%), radial-gradient(circle at 24% 18%, #ffffff 0 1.2%, transparent 2%), radial-gradient(circle at 46% 44%, #7aa7ff 0 3%, transparent 30%), linear-gradient(180deg,#060b1c 0%,#101f47 60%,#04060f 100%);}
+  .p7{background:linear-gradient(135deg,#5b0a0a 0%,#1a0508 55%,#07070b 100%);}
+  .p7::after{content:""; position:absolute; left:40px; top:60px; width:150px; height:150px; border-radius:50%; background:conic-gradient(from 20deg,#ff3b30,#7a0c0c,#ff3b30); filter:blur(1px); opacity:.85;}
+  .p8{background:linear-gradient(180deg,#f1e4cf 0%,#d7b98b 40%,#6b4b2a 100%);}
+  .p8::after{content:""; position:absolute; left:50px; top:86px; width:132px; height:132px; border:10px solid #2a1b0d; transform:rotate(12deg);}
+  .p9{background:linear-gradient(180deg,#0b1f24 0%,#15505a 50%,#061014 100%);}
+  .p9::after{content:""; position:absolute; left:0; right:0; top:190px; height:80px; background:repeating-radial-gradient(ellipse at 50% 100%, transparent 0 16px, rgba(140,240,255,.25) 17px 19px);}
+  .p10{background:linear-gradient(180deg,#1b1b21 0%,#3b3b48 50%,#0c0c10 100%);}
+  .p10::after{content:""; position:absolute; left:70px; top:64px; width:92px; height:160px; background:linear-gradient(180deg,#e50914,#4a0508); clip-path:polygon(50% 0,100% 100%,0 100%);}
+
+  /* ---------- generic panels ---------- */
+  .panel{background:var(--panel); border-radius:18px;}
+  .pill{display:inline-flex; align-items:center; gap:8px; border-radius:999px; padding:5px 14px; font-size:16px; font-weight:800; letter-spacing:.5px;}
+  .pill.on{background:rgba(46,204,113,.14); color:#4BE08D;}
+  .pill.off{background:rgba(138,138,150,.14); color:#A7A7B4;}
+  .pill.off2{background:rgba(229,9,20,.14); color:#FF5A62;}
+  .dot{width:9px; height:9px; border-radius:50%; background:currentColor;}
+
+  /* ---------- screen 1: mode chooser ---------- */
+  .choose{background:radial-gradient(1100px 700px at 22% 12%, rgba(229,9,20,.16), transparent 60%), radial-gradient(1000px 700px at 82% 88%, rgba(91,140,255,.13), transparent 60%), var(--bg);}
+  .choose-top{position:absolute; left:0; right:0; top:92px; text-align:center;}
+  .choose-top .kick{font-size:19px; letter-spacing:8px; color:var(--dim); font-weight:700;}
+  .choose-top h1{margin-top:16px; font-size:54px; font-weight:800; letter-spacing:-.5px;}
+  .mode-cards{position:absolute; left:50%; top:290px; transform:translateX(-50%); display:flex; gap:72px;}
+  .mcard{position:relative; width:780px; height:560px; border-radius:30px; background:var(--panel); padding:52px 56px; border:2px solid #23232E; overflow:hidden;}
+  .mcard.focus{border:4px solid var(--red); background:linear-gradient(180deg,#1A1A23 0%,#14141B 100%); box-shadow:0 30px 90px rgba(229,9,20,.28), 0 0 0 10px rgba(229,9,20,.08);}
+  .mcard.cast.focus{border-color:var(--blue); box-shadow:0 30px 90px rgba(91,140,255,.25), 0 0 0 10px rgba(91,140,255,.08);}
+  .mcard .glow{position:absolute; right:-120px; top:-120px; width:420px; height:420px; border-radius:50%; background:radial-gradient(circle, rgba(229,9,20,.28), transparent 70%);}
+  .mcard.cast .glow{background:radial-gradient(circle, rgba(91,140,255,.26), transparent 70%);}
+  .micon{width:96px; height:96px; border-radius:24px; background:rgba(229,9,20,.14); display:flex; align-items:center; justify-content:center; color:var(--red2);}
+  .mcard.cast .micon{background:rgba(91,140,255,.14); color:#7FA8FF;}
+  .micon svg{width:54px; height:54px;}
+  .mcard .mtitle{margin-top:44px; font-size:68px; font-weight:800; letter-spacing:1px; line-height:1;}
+  .mcard .mtitle span{color:var(--red);}
+  .mcard .mdesc{margin-top:22px; font-size:25px; line-height:1.4; color:var(--mut); font-weight:600; max-width:620px;}
+  .mcard .mfeat{position:absolute; left:56px; bottom:46px; display:flex; gap:12px;}
+  .mcard .mfeat .chip{font-size:17px; padding:5px 15px;}
+  .mcard .open{position:absolute; right:48px; bottom:38px; display:flex; align-items:center; gap:12px; font-size:21px; font-weight:700; color:var(--mut);}
+  .mcard.focus .open{color:#fff;}
+
+  /* ---------- screen 3: details ---------- */
+  .detail-back{position:absolute; left:300px; top:0; right:0; height:560px; background:linear-gradient(180deg, rgba(229,9,20,.16), transparent 70%), linear-gradient(120deg,#16202f,#0b0b0e 65%);}
+  .detail-back::after{content:""; position:absolute; inset:0; background:linear-gradient(180deg, transparent 40%, var(--bg) 100%);}
+  .dposter{position:absolute; left:356px; top:118px; width:330px; height:495px; border-radius:20px; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,.6); outline:1px solid rgba(255,255,255,.08);}
+  .dposter .ttl{font-size:32px; left:22px; right:22px; bottom:22px;}
+  .dinfo{position:absolute; left:750px; top:104px; width:1090px;}
+  .dinfo h1{font-size:58px; font-weight:800; letter-spacing:-1px; line-height:1.02;}
+  .dmeta{margin-top:20px; display:flex; align-items:center; gap:14px; font-size:22px; color:var(--mut); font-weight:600; flex-wrap:wrap;}
+  .dmeta .yr{background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:3px 11px; color:#DCDCE6; font-size:18px;}
+  .dmeta .star{color:#FFC24B;}
+  .dgen{display:flex; gap:10px; margin-top:16px;}
+  .dgen span{background:rgba(229,9,20,.12); color:#FF8A90; border-radius:999px; padding:5px 15px; font-size:17px; font-weight:700;}
+  .dsyn{margin-top:22px; font-size:22px; line-height:1.5; color:#C9C9D4; max-width:1020px;}
+  .drow{position:absolute; left:750px; top:560px; width:1090px;}
+  .drow .lbl{font-size:15px; letter-spacing:3px; color:var(--dim); font-weight:700;}
+  .seasons{margin-top:10px; display:flex; align-items:center; gap:16px; font-size:26px; font-weight:700;}
+  .ep{margin-top:14px; display:flex; flex-direction:column; gap:10px;}
+  .eprow{display:flex; align-items:center; gap:20px; height:76px; padding:0 22px; border-radius:14px; background:var(--panel); border:2px solid transparent;}
+  .eprow.focus{border-color:var(--red); background:#1B1B24;}
+  .eprow .num{font-size:22px; font-weight:800; color:var(--mut); width:72px;}
+  .eprow.focus .num{color:var(--red2);}
+  .eprow .et{font-size:25px; font-weight:700;}
+  .eprow .ed{font-size:18px; color:var(--dim); margin-left:auto;}
+
+  /* ---------- screen 4: streams ---------- */
+  .shead{position:absolute; left:356px; top:62px; right:56px; display:flex; gap:30px; align-items:center;}
+  .shead .thumb{width:110px; height:165px; border-radius:12px; overflow:hidden; position:relative; flex:none;}
+  .shead h1{font-size:44px; font-weight:800;}
+  .shead .sm{margin-top:8px; font-size:22px; color:var(--mut); font-weight:600;}
+  .slist{position:absolute; left:356px; top:268px; right:56px; display:flex; flex-direction:column; gap:14px;}
+  .srow{display:flex; align-items:center; gap:22px; height:104px; padding:0 26px; border-radius:16px; background:var(--panel); border:2px solid transparent;}
+  .srow.focus{border-color:var(--red); background:#1B1B24; box-shadow:0 14px 40px rgba(229,9,20,.18);}
+  .sicon{width:54px; height:54px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:24px; font-weight:800; flex:none; color:#fff;}
+  .srow .st{font-size:25px; font-weight:700;}
+  .srow .sd{margin-top:5px; font-size:18px; color:var(--mut); font-weight:600;}
+  .srow .sr{margin-left:auto; display:flex; align-items:center; gap:14px;}
+  .srow .url{font-size:16px; color:var(--dim); font-family:Consolas,monospace; max-width:360px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;}
+
+  /* ---------- screen 5: addons ---------- */
+  .alist{position:absolute; left:356px; top:172px; right:56px; display:flex; flex-direction:column; gap:14px;}
+  .arow{display:flex; align-items:center; gap:22px; height:98px; padding:0 26px; border-radius:16px; background:var(--panel); border:2px solid transparent;}
+  .arow.focus{border-color:var(--red); background:#1B1B24;}
+  .arow .aic{width:56px; height:56px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:25px; font-weight:800; flex:none;}
+  .arow .an{font-size:25px; font-weight:700;}
+  .arow .ad{margin-top:4px; font-size:18px; color:var(--mut); font-weight:600;}
+  .arow .ar{margin-left:auto; display:flex; align-items:center; gap:14px;}
+  .aadd{border:2px dashed #34343F; background:transparent;}
+  .aadd.focus{border:2px dashed var(--red); background:rgba(229,9,20,.07);}
+
+  /* ---------- screen 6: search + keyboard ---------- */
+  .sfield{position:absolute; left:356px; top:44px; width:1100px; height:86px; border-radius:18px; background:var(--panel); border:2px solid var(--red); display:flex; align-items:center; gap:18px; padding:0 28px; box-shadow:0 0 0 6px rgba(229,9,20,.12);}
+  .sfield .q{font-size:31px; font-weight:600;}
+  .sfield .cur{width:3px; height:38px; background:var(--red2); animation:none;}
+  .sfield .ph{color:var(--dim); font-size:28px; font-weight:600;}
+  .kb{position:absolute; left:610px; top:500px; width:1260px; padding:30px 34px 26px; border-radius:26px; background:#121218; border:1px solid #23232E; box-shadow:0 40px 90px rgba(0,0,0,.7);}
+  .kb .kbt{display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;}
+  .kb .kbt .t{font-size:20px; font-weight:700; color:var(--mut); letter-spacing:1px;}
+  .krow{display:flex; justify-content:center; gap:10px; margin-top:10px;}
+  .k{height:78px; min-width:96px; padding:0 14px; border-radius:12px; background:#1E1E28; display:flex; align-items:center; justify-content:center; font-size:28px; font-weight:700; color:#E6E6EE;}
+  .k.wide{padding:0 36px; font-size:22px;}
+  .k.focus{background:var(--red); color:#fff; box-shadow:0 0 0 4px rgba(229,9,20,.3), 0 10px 30px rgba(229,9,20,.4);}
+  .k.fn{background:#262632; color:#B9B9C6; font-size:20px;}
+  .k.space{min-width:450px; font-size:20px; color:#B9B9C6;}
+
+  /* ---------- screen 7: player HUD ---------- */
+  .frame{position:absolute; inset:0; background:radial-gradient(700px 420px at 66% 46%, rgba(255,170,90,.55), transparent 60%), linear-gradient(180deg,#0a1622 0%,#1d3a52 38%,#b55a2a 58%,#1b0e08 78%,#060609 100%);}
+  .frame .sun{position:absolute; left:1120px; top:392px; width:190px; height:190px; border-radius:50%; background:radial-gradient(circle,#ffe3b0 0 40%,#ff8d3d 70%,#e0441a 100%); box-shadow:0 0 120px rgba(255,120,50,.7);}
+  .frame .mtn{position:absolute; left:0; right:0; bottom:0; height:330px; background:linear-gradient(180deg,transparent, rgba(4,4,8,.2)); clip-path:none;}
+  .frame .m1{position:absolute; left:0; bottom:0; width:1920px; height:300px; background:#070a10; clip-path:polygon(0 62%,9% 36%,17% 58%,27% 22%,36% 54%,45% 40%,54% 66%,63% 34%,73% 60%,82% 28%,91% 56%,100% 40%,100% 100%,0 100%); opacity:.96;}
+  .frame .m2{position:absolute; left:0; bottom:0; width:1920px; height:190px; background:#04050a; clip-path:polygon(0 70%,11% 42%,22% 68%,34% 38%,47% 70%,60% 46%,72% 72%,86% 40%,100% 66%,100% 100%,0 100%);}
+  .vhud{position:absolute; left:0; right:0; bottom:0; height:250px; background:linear-gradient(180deg, transparent 0%, rgba(7,7,11,.82) 46%, rgba(7,7,11,.96) 100%); padding:0 70px;}
+  .vtitle{position:absolute; left:70px; bottom:132px; font-size:34px; font-weight:800; letter-spacing:-.2px;}
+  .vtitle span{color:var(--mut); font-weight:600;}
+  .vtime{position:absolute; right:70px; bottom:132px; font-size:24px; font-weight:700; color:#C9C9D4; font-variant-numeric:tabular-nums;}
+  .vtime b{color:#fff;}
+  .vbar{position:absolute; left:70px; right:70px; bottom:100px; height:8px; border-radius:99px; background:rgba(255,255,255,.18);}
+  .vbar .fill{position:absolute; left:0; top:0; bottom:0; width:38%; border-radius:99px; background:var(--red);}
+  .vbar .knob{position:absolute; left:38%; top:50%; width:24px; height:24px; border-radius:50%; background:#fff; transform:translate(-50%,-50%); box-shadow:0 0 0 6px rgba(229,9,20,.35);}
+  .vhints{position:absolute; left:70px; right:70px; bottom:36px; display:flex; gap:34px; font-size:19px; color:#A9A9B6; font-weight:600;}
+  .vhints .h{display:flex; align-items:center; gap:9px;}
+  .bufpill{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(11,11,14,.82); border:1px solid rgba(255,255,255,.08); border-radius:22px; padding:26px 40px 24px; text-align:center; backdrop-filter:blur(6px);}
+  .bufpill .bt{font-size:30px; font-weight:800;}
+  .bufpill .bb{margin-top:16px; width:360px; height:8px; border-radius:99px; background:#2A2A35;}
+  .bufpill .bb i{display:block; width:42%; height:8px; border-radius:99px; background:var(--red);}
+  .bufpill .bs{margin-top:12px; font-size:17px; color:var(--mut); font-weight:600;}
+
+  /* ---------- screen 8: live TV ---------- */
+  .tvlist{position:absolute; left:356px; top:168px; right:56px; display:flex; flex-direction:column; gap:8px;}
+  .tvrow{display:flex; align-items:center; gap:20px; height:76px; padding:0 22px; border-radius:12px; border-left:6px solid transparent;}
+  .tvrow.focus{background:var(--panel); border-left-color:var(--red);}
+  .tvrow .no{width:48px; font-size:20px; font-weight:700; color:var(--dim); text-align:right;}
+  .tvrow.focus .no{color:#fff;}
+  .tvrow .lg{width:56px; height:56px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:20px; flex:none;}
+  .tvrow .nm{font-size:25px; font-weight:700; width:330px; white-space:nowrap; overflow:hidden;}
+  .tvrow .pg{font-size:19px; color:var(--mut); font-weight:600; white-space:nowrap; overflow:hidden;}
+  .tvrow .rt{margin-left:auto; display:flex; align-items:center; gap:12px;}
+  .tagfav{font-size:14px; font-weight:800; letter-spacing:1px; color:#FFC24B; background:rgba(255,194,75,.12); border-radius:6px; padding:4px 9px;}
+  .taglive{font-size:14px; font-weight:800; letter-spacing:1px; color:#4BE08D; background:rgba(46,204,113,.12); border-radius:6px; padding:4px 9px;}
+  .epgstrip{position:absolute; left:356px; right:56px; bottom:86px; height:118px; border-radius:16px; background:var(--panel); padding:20px 26px; display:flex; gap:24px; align-items:center;}
+  .epgstrip .pi{width:56px; height:56px; border-radius:12px; background:rgba(229,9,20,.14); color:var(--red2); display:flex; align-items:center; justify-content:center; flex:none;}
+  .epgstrip .e1{font-size:24px; font-weight:700;}
+  .epgstrip .e2{margin-top:6px; font-size:18px; color:var(--mut); font-weight:600;}
+  .epgstrip .bar{width:300px; height:7px; border-radius:99px; background:#2A2A35; margin-left:auto; position:relative; flex:none;}
+  .epgstrip .bar i{position:absolute; left:0; top:0; bottom:0; width:56%; border-radius:99px; background:var(--red);}
+
+  /* ---------- screen 9: PS4 Cast lobby (unchanged blue identity) ---------- */
+  .lobby{background:linear-gradient(180deg,#121830 0%,#060913 100%);}
+  .lob-tabs{position:absolute; left:50%; top:38px; transform:translateX(-50%); width:420px; height:44px; border-radius:999px; background:#18203A; display:flex; align-items:center; justify-content:center; font-size:18px; font-weight:700; color:#9AA4C8; letter-spacing:1px;}
+  .lob-brand{position:absolute; left:0; right:0; top:118px; display:flex; justify-content:center; align-items:center; gap:24px;}
+  .lob-brand .box{width:82px; height:82px; border-radius:20px; background:#5B8CFF; display:flex; align-items:center; justify-content:center; color:#fff;}
+  .lob-brand .box svg{width:44px; height:44px;}
+  .lob-brand .wm{font-size:52px; font-weight:800; letter-spacing:7px;}
+  .lob-state{position:absolute; left:0; right:0; top:236px; text-align:center; font-size:28px; font-weight:700; color:#4ADE80;}
+  .qr{position:absolute; left:50%; top:300px; transform:translateX(-50%); width:520px; height:520px; border-radius:26px; background:#F7F7F2; padding:44px;}
+  .qr svg{width:100%; height:100%; display:block;}
+  .lob-cap{position:absolute; left:0; right:0; top:848px; text-align:center; font-size:26px; font-weight:600; color:#9AA4C8;}
+  .lob-url{position:absolute; left:50%; top:902px; transform:translateX(-50%); height:56px; border-radius:10px; background:#222C4E; display:flex; align-items:center; gap:16px; padding:0 28px; font-size:27px; font-weight:700; letter-spacing:.5px;}
+  .lob-url .d{width:12px; height:12px; border-radius:50%; background:#4ADE80;}
+  .lob-sub{position:absolute; left:0; right:0; top:974px; text-align:center; font-size:18px; font-weight:600; color:#6C779E; letter-spacing:.3px;}
+  .lob-hints{position:absolute; left:0; right:0; bottom:26px; display:flex; justify-content:center; gap:34px; font-size:19px; font-weight:600; color:#9AA4C8;}
+  .lob-hints .h{display:flex; align-items:center; gap:10px;}
+  .lob-hints .g.x{color:#7FA8FF;} .lob-hints .g.o{color:#FF7B7B;} .lob-hints .g.t{color:#4ADE80;}
+</style>
+</head>
+<body>
+
+<!-- ============ SVG defs ============ -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="ic-film" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 5h18v14H3zM7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+    <symbol id="ic-tv" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 6h18v12H3zM8 21h8M12 18v3"/></symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="ic-addon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7"/></symbol>
+    <symbol id="ic-cast" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 6h18v12h-7M3 11a8 8 0 0 1 8 8M3 15a4 4 0 0 1 4 4M3 19h.01"/></symbol>
+    <symbol id="ic-series" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 6h16v10H4zM7 20h10M9 3l3 3 3-3"/></symbol>
+  </defs>
+</svg>
+
+<!-- ============ 01 — Seletor de modo ============ -->
+<div class="screen choose" id="s01">
+  <div class="choose-top">
+    <div class="kick">KAOSCINE PS4</div>
+    <h1>O que você quer fazer?</h1>
+  </div>
+  <div class="mode-cards">
+    <div class="mcard focus">
+      <div class="glow"></div>
+      <div class="micon"><svg><use href="#ic-film"/></svg></div>
+      <div class="mtitle">KAOS<span>CINE</span></div>
+      <div class="mdesc">Filmes, séries e TV ao vivo pelos seus addons. Tudo pelo controle, direto na TV.</div>
+      <div class="mfeat"><span class="chip">Catálogos</span><span class="chip">Busca</span><span class="chip">Player</span></div>
+      <div class="open"><span class="g x">✕</span> Abrir</div>
+    </div>
+    <div class="mcard cast">
+      <div class="glow"></div>
+      <div class="micon"><svg><use href="#ic-cast"/></svg></div>
+      <div class="mtitle">PS4 Cast</div>
+      <div class="mdesc">Receba vídeos do celular ou do PC. DLNA e cast na mesma rede Wi-Fi.</div>
+      <div class="mfeat"><span class="chip">Receptor</span><span class="chip">DLNA</span><span class="chip">Cast</span></div>
+      <div class="open"><span class="g x">✕</span> Abrir</div>
+    </div>
+  </div>
+  <div class="hints">
+    <div class="h"><span class="g">◀ ▶</span> Escolher</div>
+    <div class="h"><span class="g x">✕</span> Abrir</div>
+    <div class="h"><span class="key">OPTIONS</span> Sair do aplicativo</div>
+  </div>
+</div>
+
+<!-- ============ 02 — Cinema: Filmes ============ -->
+<div class="screen" id="s02">
+  <div class="side">
+    <div class="brand">KAOS<span>CINE</span></div>
+    <div class="brand-sub">CINEMA</div>
+    <div class="nav">
+      <div class="nav-item active"><svg><use href="#ic-film"/></svg> Filmes</div>
+      <div class="nav-item"><svg><use href="#ic-series"/></svg> Séries</div>
+      <div class="nav-item"><svg><use href="#ic-tv"/></svg> TV ao Vivo</div>
+      <div class="nav-item"><svg><use href="#ic-search"/></svg> Buscar</div>
+      <div class="nav-item"><svg><use href="#ic-addon"/></svg> Addons</div>
+    </div>
+    <div class="side-foot">
+      <div class="clock">21:42</div>
+      <div class="nav-item"><svg><use href="#ic-cast"/></svg> PS4 Cast</div>
+    </div>
+  </div>
+  <div class="head">
+    <h1>Filmes</h1>
+    <div class="sub">
+      <span class="chip act">Em alta</span><span class="chip">Ação</span><span class="chip">Comédia</span><span class="chip">Terror</span>
+      <span class="right"><span class="key">L2</span><span class="key">R2</span> trocar catálogo</span>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card focus"><div class="poster p1"><div class="ttl">Horizonte Vermelho</div><div class="tag">AÇÃO</div></div><div class="ctitle">Horizonte Vermelho</div></div>
+    <div class="card"><div class="poster p2"><div class="ttl">Cidade de Vidro</div><div class="tag">DRAMA</div></div><div class="ctitle">Cidade de Vidro</div></div>
+    <div class="card"><div class="poster p3"><div class="ttl">Neon 84</div><div class="tag">FICÇÃO</div></div><div class="ctitle">Neon 84</div></div>
+    <div class="card"><div class="poster p4"><div class="ttl">O Deserto</div><div class="tag">FAROESTE</div></div><div class="ctitle">O Deserto que Resta</div></div>
+    <div class="card"><div class="poster p5"><div class="ttl">Ecos do Norte</div><div class="tag">MISTÉRIO</div></div><div class="ctitle">Ecos do Norte</div></div>
+    <div class="card"><div class="poster p6"><div class="ttl">Órbita Zero</div><div class="tag">ESPAÇO</div></div><div class="ctitle">Órbita Zero</div></div>
+    <div class="card"><div class="poster p7"><div class="ttl">A Última Estação</div><div class="tag">SUSPENSE</div></div><div class="ctitle">A Última Estação</div></div>
+    <div class="card"><div class="poster p8"><div class="ttl">Verão de 99</div><div class="tag">ROMANCE</div></div><div class="ctitle">Verão de 99</div></div>
+    <div class="card"><div class="poster p9"><div class="ttl">Mar Aberto</div><div class="tag">AVENTURA</div></div><div class="ctitle">Mar Aberto</div></div>
+    <div class="card"><div class="poster p10"><div class="ttl">O Sinal</div><div class="tag">TERROR</div></div><div class="ctitle">O Sinal</div></div>
+  </div>
+  <div class="hints">
+    <div class="h"><span class="g x">✕</span> Abrir</div>
+    <div class="h"><span class="g o">○</span> Voltar</div>
+    <div class="h"><span class="key">L1</span><span class="key">R1</span> Abas</div>
+    <div class="h"><span class="g s">□</span> Trocar catálogo</div>
+    <div class="h"><span class="g t">△</span> Buscar</div>
+  </div>
+</div>
+
+<!-- ============ 03 — Cinema: Detalhes de série ============ -->
+<div class="screen" id="s03">
+  <div class="detail-back"></div>
+  <div class="side">
+    <div class="brand">KAOS<span>CINE</span></div>
+    <div class="brand-sub">CINEMA</div>
+    <div class="nav">
+      <div class="nav-item"><svg><use href="#ic-film"/></svg> Filmes</div>
+      <div class="nav-item active"><svg><use href="#ic-series"/></svg> Séries</div>
+      <div class="nav-item"><svg><use href="#ic-tv"/></svg> TV ao Vivo</div>
+      <div class="nav-item"><svg><use href="#ic-search"/></svg> Buscar</div>
+      <div class="nav-item"><svg><use href="#ic-addon"/></svg> Addons</div>
+    </div>
+    <div class="side-foot">
+      <div class="clock">21:42</div>
+      <div class="nav-item"><svg><use href="#ic-cast"/></svg> PS4 Cast</div>
+    </div>
+  </div>
+  <div class="dposter"><div class="poster p7" style="width:330px;height:495px;border-radius:0;box-shadow:none;outline:none;"><div class="ttl" style="font-size:32px;left:22px;right:22px;bottom:22px;">A Última Estação</div><div class="tag" style="left:22px;top:20px;font-size:13px;">SUSPENSE</div></div></div>
+  <div class="dinfo">
+    <h1>A Última Estação</h1>
+    <div class="dmeta"><span>2026</span><span class="yr">Série</span><span class="star">★ 8.4</span><span>•</span><span>2 temporadas</span><span>•</span><span>Drama, Suspense</span></div>
+    <div class="dgen"><span>Suspense</span><span>Drama</span><span>Mistério</span></div>
+    <div class="dsyn">Quando o último trem noturno para no meio do nada, um grupo de estranhos descobre que a estação abandonada guarda um segredo que liga todos eles. Cada parada revela uma peça do passado — e ninguém sai igual.</div>
+  </div>
+  <div class="drow">
+    <div class="lbl">EPISÓDIOS</div>
+    <div class="seasons"><span style="color:var(--red2);">Temporada 1</span><span style="color:var(--dim); font-size:20px;">‹</span><span style="color:var(--dim); font-size:20px;">›</span><span style="margin-left:auto; font-size:18px; color:var(--dim); font-weight:600;">8 episódios</span></div>
+    <div class="ep">
+      <div class="eprow focus"><span class="num">T1E1</span><span class="et">O Trem das 23h</span><span class="ed">48 min</span></div>
+      <div class="eprow"><span class="num">T1E2</span><span class="et">Plataforma Vazia</span><span class="ed">44 min</span></div>
+      <div class="eprow"><span class="num">T1E3</span><span class="et">A Última Parada</span><span class="ed">51 min</span></div>
+    </div>
+  </div>
+  <div class="hints">
+    <div class="h"><span class="g x">✕</span> Assistir episódio</div>
+    <div class="h"><span class="key">L1</span><span class="key">R1</span> Temporada</div>
+    <div class="h"><span class="g o">○</span> Voltar</div>
+  </div>
+</div>
+
+<!-- ============ 04 — Cinema: Streams ============ -->
+<div class="screen" id="s04">
+  <div class="side">
+    <div class="brand">KAOS<span>CINE</span></div>
+    <div class="brand-sub">CINEMA</div>
+    <div class="nav">
+      <div class="nav-item"><svg><use href="#ic-film"/></svg> Filmes</div>
+      <div class="nav-item active"><svg><use href="#ic-series"/></svg> Séries</div>
+      <div class="nav-item"><svg><use href="#ic-tv"/></svg> TV ao Vivo</div>
+      <div class="nav-item"><svg><use href="#ic-search"/></svg> Buscar</div>
+      <div class="nav-item"><svg><use href="#ic-addon"/></svg> Addons</div>
+    </div>
+    <div class="side-foot">
+      <div class="clock">21:43</div>
+      <div class="nav-item"><svg><use href="#ic-cast"/></svg> PS4 Cast</div>
+    </div>
+  </div>
+  <div class="shead">
+    <div class="thumb"><div class="poster p7" style="width:110px;height:165px;border-radius:0;box-shadow:none;"><div class="tag" style="left:10px;top:10px;font-size:9px;">SUSPENSE</div></div></div>
+    <div>
+      <h1>A Última Estação <span style="color:var(--dim); font-weight:600;">— T1E2</span></h1>
+      <div class="sm">Plataforma Vazia  •  4 links diretos de 2 addons  •  2 torrents ignorados</div>
+    </div>
+  </div>
+  <div class="slist">
+    <div class="srow focus">
+      <div class="sicon" style="background:#E50914;">C</div>
+      <div><div class="st">1080p • H.264 • Dublado</div><div class="sd">CineAddon BR  —  Servidor rápido, MP4 direto</div></div>
+      <div class="sr"><span class="pill on"><span class="dot"></span> DIRETO</span><span class="url">https://cdn.exemplo.com/stream/8f2a…</span></div>
+    </div>
+    <div class="srow">
+      <div class="sicon" style="background:#2F6BFF;">S</div>
+      <div><div class="st">1080p • H.264 • Legendado</div><div class="sd">StreamBR  —  HLS (m3u8)</div></div>
+      <div class="sr"><span class="pill on"><span class="dot"></span> DIRETO</span><span class="url">https://edge.exemplo.tv/live/playlist.m3u8</span></div>
+    </div>
+    <div class="srow">
+      <div class="sicon" style="background:#7A3BFF;">D</div>
+      <div><div class="st">720p • H.264 • Dublado</div><div class="sd">Debrid  —  Link liberado do cache</div></div>
+      <div class="sr"><span class="pill on"><span class="dot"></span> DIRETO</span><span class="url">https://dl.exemplo.net/d/4c1b…/video.mp4</span></div>
+    </div>
+    <div class="srow">
+      <div class="sicon" style="background:#E50914;">C</div>
+      <div><div class="st">4K • HEVC • Dublado</div><div class="sd">CineAddon BR  —  MKV (pode usar decodificação por software)</div></div>
+      <div class="sr"><span class="pill on"><span class="dot"></span> DIRETO</span><span class="url">https://cdn.exemplo.com/stream/91bd…</span></div>
+    </div>
+  </div>
+  <div class="hints">
+    <div class="h"><span class="g x">✕</span> Assistir</div>
+    <div class="h"><span class="g o">○</span> Voltar</div>
+    <div class="h"><span class="key">L1</span><span class="key">R1</span> Trocar aba</div>
+  </div>
+</div>
+
+<!-- ============ 05 — Cinema: Addons ============ -->
+<div class="screen" id="s05">
+  <div class="side">
+    <div class="brand">KAOS<span>CINE</span></div>
+    <div class="brand-sub">CINEMA</div>
+    <div class="nav">
+      <div class="nav-item"><svg><use href="#ic-film"/></svg> Filmes</div>
+      <div class="nav-item"><svg><use href="#ic-series"/></svg> Séries</div>
+      <div class="nav-item"><svg><use href="#ic-tv"/></svg> TV ao Vivo</div>
+      <div class="nav-item"><svg><use href="#ic-search"/></svg> Buscar</div>
+      <div class="nav-item active"><svg><use href="#ic-addon"/></svg> Addons</div>
+    </div>
+    <div class="side-foot">
+      <div class="clock">21:44</div>
+      <div class="nav-item"><svg><use href="#ic-cast"/></svg> PS4 Cast</div>
+    </div>
+  </div>
+  <div class="head">
+    <h1>Addons</h1>
+    <div class="sub"><span>3 ativos</span><span>•</span><span>1 desativado</span><span class="right"><span class="key">L1</span><span class="key">R1</span> Trocar aba</span></div>
+  </div>
+  <div class="alist">
+    <div class="arow aadd focus">
+      <div class="aic" style="background:rgba(229,9,20,.16); color:var(--red2); font-size:34px;">+</div>
+      <div><div class="an" style="color:#fff;">Adicionar addon</div><div class="ad">Digite a URL do manifest.json (ex.: https://addon.com/manifest.json)</div></div>
+      <div class="ar"><span class="g x" style="font-size:24px;">✕</span></div>
+    </div>
+    <div class="arow">
+      <div class="aic" style="background:#E50914;">C</div>
+      <div><div class="an">CineAddon BR</div><div class="ad">addons.cineaddon.exemplo  •  v1.2.0  •  Filmes, Séries</div></div>
+      <div class="ar"><span class="pill on"><span class="dot"></span> Ativo</span><span class="key">□</span></div>
+    </div>
+    <div class="arow">
+      <div class="aic" style="background:#2F6BFF;">S</div>
+      <div><div class="an">StreamBR</div><div class="ad">streambr.exemplo.tv  •  v3.1.4  •  1.284 streams</div></div>
+      <div class="ar"><span class="pill on"><span class="dot"></span> Ativo</span><span class="key">□</span></div>
+    </div>
+    <div class="arow">
+      <div class="aic" style="background:#18A06A;">T</div>
+      <div><div class="an">Catálogo TV</div><div class="ad">tv.exemplo.com  •  v0.9.1  •  TV ao vivo e EPG</div></div>
+      <div class="ar"><span class="pill on"><span class="dot"></span> Ativo</span><span class="key">□</span></div>
+    </div>
+    <div class="arow">
+      <div class="aic" style="background:#4A4A58;">A</div>
+      <div><div class="an">Addon Antigo</div><div class="ad">antigo.exemplo.net  •  v1.0.0  •  Filmes</div></div>
+      <div class="ar"><span class="pill off">Desativado</span><span class="pill off2">Offline</span><span class="key">□</span></div>
+    </div>
+  </div>
+  <div class="hints">
+    <div class="h"><span class="g x">✕</span> Adicionar / Remover</div>
+    <div class="h"><span class="g s">□</span> Ativar / Desativar</div>
+    <div class="h"><span class="g o">○</span> Voltar</div>
+  </div>
+</div>
+
+<!-- ============ 06 — Cinema: Buscar + teclado ============ -->
+<div class="screen" id="s06">
+  <div class="side">
+    <div class="brand">KAOS<span>CINE</span></div>
+    <div class="brand-sub">CINEMA</div>
+    <div class="nav">
+      <div class="nav-item"><svg><use href="#ic-film"/></svg> Filmes</div>
+      <div class="nav-item"><svg><use href="#ic-series"/></svg> Séries</div>
+      <div class="nav-item"><svg><use href="#ic-tv"/></svg> TV ao Vivo</div>
+      <div class="nav-item active"><svg><use href="#ic-search"/></svg> Buscar</div>
+      <div class="nav-item"><svg><use href="#ic-addon"/></svg> Addons</div>
+    </div>
+    <div class="side-foot">
+      <div class="clock">21:45</div>
+      <div class="nav-item"><svg><use href="#ic-cast"/></svg> PS4 Cast</div>
+    </div>
+  </div>
+  <div class="sfield"><span style="color:var(--dim);"><svg width="30" height="30"><use href="#ic-search"/></svg></span><span class="q">cidade de vidro</span><span class="cur"></span><span class="ph" style="margin-left:auto; font-size:18px;">Busca em 2 addons</span></div>
+  <div class="grid" style="top:176px; opacity:.28;">
+    <div class="card"><div class="poster p2"><div class="ttl">Cidade de Vidro</div><div class="tag">DRAMA</div></div><div class="ctitle">Cidade de Vidro</div></div>
+    <div class="card"><div class="poster p1"><div class="ttl">Horizonte Vermelho</div><div class="tag">AÇÃO</div></div><div class="ctitle">Horizonte Vermelho</div></div>
+    <div class="card"><div class="poster p5"><div class="ttl">Ecos do Norte</div><div class="tag">MISTÉRIO</div></div><div class="ctitle">Ecos do Norte</div></div>
+  </div>
+  <div class="kb">
+    <div class="kbt"><div class="t">BUSCAR NO KAOSCINE</div><div style="font-size:18px; color:var(--dim); font-weight:600;">A–Z  •  [123 / ://] para símbolos e URLs</div></div>
+    <div class="krow"><div class="k">A</div><div class="k">B</div><div class="k focus">C</div><div class="k">D</div><div class="k">E</div><div class="k">F</div><div class="k">G</div><div class="k">H</div><div class="k">I</div><div class="k">J</div></div>
+    <div class="krow"><div class="k">K</div><div class="k">L</div><div class="k">M</div><div class="k">N</div><div class="k">O</div><div class="k">P</div><div class="k">Q</div><div class="k">R</div><div class="k">S</div></div>
+    <div class="krow"><div class="k">T</div><div class="k">U</div><div class="k">V</div><div class="k">W</div><div class="k">X</div><div class="k">Y</div><div class="k">Z</div></div>
+    <div class="krow"><div class="k fn wide">123 / ://</div><div class="k fn wide">Maiúsc</div><div class="k space">Espaço</div><div class="k fn wide">Apagar</div><div class="k wide" style="background:var(--red); min-width:170px;">Buscar</div></div>
+  </div>
+  <div class="hints" style="z-index:5;">
+    <div class="h"><span class="g x">✕</span> Selecionar</div>
+    <div class="h"><span class="g o">○</span> Cancelar</div>
+    <div class="h"><span class="g s">□</span> Apagar</div>
+  </div>
+</div>
+
+<!-- ============ 07 — Player + HUD cinema ============ -->
+<div class="screen" id="s07">
+  <div class="frame">
+    <div class="sun"></div>
+    <div class="m1"></div><div class="m2"></div>
+  </div>
+  <div class="vhud">
+    <div class="vtitle">A Última Estação <span>— T1E2  Plataforma Vazia</span></div>
+    <div class="vtime"><b>00:47:12</b> / 01:02:30</div>
+    <div class="vbar"><div class="fill"></div><div class="knob"></div></div>
+    <div class="vhints">
+      <div class="h"><span class="g x">✕</span> Pausar</div>
+      <div class="h"><span class="g">◀</span><span class="g">▶</span> ±15 s</div>
+      <div class="h"><span class="key">L1</span><span class="key">R1</span> ±60 s</div>
+      <div class="h"><span class="g o">○</span> Parar</div>
+      <div class="h"><span class="key">OPTIONS</span> Opções</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 08 — Player: buffering ============ -->
+<div class="screen" id="s08">
+  <div class="frame" style="filter:saturate(.9) brightness(.85);">
+    <div class="sun"></div>
+    <div class="m1"></div><div class="m2"></div>
+  </div>
+  <div class="bufpill">
+    <div class="bt">Bufferizando 42%</div>
+    <div class="bb"><i></i></div>
+    <div class="bs">A Última Estação — T1E2  •  aguardando dados do servidor</div>
+  </div>
+  <div class="vhud">
+    <div class="vtitle">A Última Estação <span>— T1E2  Plataforma Vazia</span></div>
+    <div class="vtime"><b>00:47:12</b> / 01:02:30</div>
+    <div class="vbar"><div class="fill"></div><div class="knob"></div></div>
+    <div class="vhints">
+      <div class="h"><span class="g x">✕</span> Pausar</div>
+      <div class="h"><span class="g">◀</span><span class="g">▶</span> ±15 s</div>
+      <div class="h"><span class="key">L1</span><span class="key">R1</span> ±60 s</div>
+      <div class="h"><span class="g o">○</span> Parar</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 09 — Cinema: TV ao Vivo ============ -->
+<div class="screen" id="s09">
+  <div class="side">
+    <div class="brand">KAOS<span>CINE</span></div>
+    <div class="brand-sub">CINEMA</div>
+    <div class="nav">
+      <div class="nav-item"><svg><use href="#ic-film"/></svg> Filmes</div>
+      <div class="nav-item"><svg><use href="#ic-series"/></svg> Séries</div>
+      <div class="nav-item active"><svg><use href="#ic-tv"/></svg> TV ao Vivo</div>
+      <div class="nav-item"><svg><use href="#ic-search"/></svg> Buscar</div>
+      <div class="nav-item"><svg><use href="#ic-addon"/></svg> Addons</div>
+    </div>
+    <div class="side-foot">
+      <div class="clock">21:46</div>
+      <div class="nav-item"><svg><use href="#ic-cast"/></svg> PS4 Cast</div>
+    </div>
+  </div>
+  <div class="head">
+    <h1>TV ao Vivo</h1>
+    <div class="sub"><span class="chip act">Brasil</span><span class="chip">Notícias</span><span class="chip">Esportes</span><span class="chip">Documentários</span><span class="chip">Filmes</span><span class="right"><span class="key">L2</span><span class="key">R2</span> bouquet</span></div>
+  </div>
+  <div class="tvlist">
+    <div class="tvrow focus"><div class="no">1</div><div class="lg" style="background:#1E4FA8;">R1</div><div class="nm">Canal Um</div><div class="pg">Bom Dia Cidade  •  07:00–09:00</div><div class="rt"><span class="tagfav">FAV</span><span class="taglive">LIVE</span></div></div>
+    <div class="tvrow"><div class="no">2</div><div class="lg" style="background:#8A1B1B;">R2</div><div class="nm">Rede Dois</div><div class="pg">Jornal da Manhã</div><div class="rt"></div></div>
+    <div class="tvrow"><div class="no">3</div><div class="lg" style="background:#0E6B4A;">R3</div><div class="nm">Canal Três</div><div class="pg">Desenhos Animados</div><div class="rt"></div></div>
+    <div class="tvrow"><div class="no">4</div><div class="lg" style="background:#6B2E8A;">R4</div><div class="nm">Rede Quatro</div><div class="pg">Novela das Sete</div><div class="rt"></div></div>
+    <div class="tvrow"><div class="no">5</div><div class="lg" style="background:#B06A12;">R5</div><div class="nm">Notícias 24h</div><div class="pg">Plantão de Notícias</div><div class="rt"></div></div>
+    <div class="tvrow"><div class="no">6</div><div class="lg" style="background:#28506B;">R6</div><div class="nm">Esporte Total</div><div class="pg">Futebol ao Vivo</div><div class="rt"><span class="tagfav">FAV</span></div></div>
+    <div class="tvrow"><div class="no">7</div><div class="lg" style="background:#1F6B6B;">R7</div><div class="nm">Docs &amp; Natureza</div><div class="pg">Documentário: Oceanos</div><div class="rt"></div></div>
+    <div class="tvrow"><div class="no">8</div><div class="lg" style="background:#5A2A6B;">R8</div><div class="nm">Cine Clássicos</div><div class="pg">Sessão da Tarde</div><div class="rt"></div></div>
+  </div>
+  <div class="epgstrip">
+    <div class="pi"><svg width="26" height="26"><use href="#ic-tv"/></svg></div>
+    <div><div class="e1">Agora  07:00–09:00  Bom Dia Cidade</div><div class="e2">Depois  09:00  Programa ao Vivo com convidados</div></div>
+    <div class="bar"><i></i></div>
+  </div>
+  <div class="hints">
+    <div class="h"><span class="g x">✕</span> Assistir</div>
+    <div class="h"><span class="g s">□</span> Favorito</div>
+    <div class="h"><span class="g o">○</span> Voltar</div>
+  </div>
+</div>
+
+<!-- ============ 10 — PS4 Cast lobby ============ -->
+<div class="screen lobby" id="s10">
+  <div class="lob-tabs">RECEPTOR</div>
+  <div class="lob-brand">
+    <div class="box"><svg><use href="#ic-cast"/></svg></div>
+    <div class="wm">PS4 Cast</div>
+  </div>
+  <div class="lob-state">Ready to receive</div>
+  <div class="qr"><svg id="qrsvg" viewBox="0 0 29 29" shape-rendering="crispEdges"></svg></div>
+  <div class="lob-cap">Scan to open phone controls</div>
+  <div class="lob-url"><span class="d"></span> http://192.168.1.42:8080/?t=kaos7</div>
+  <div class="lob-sub">Browser helper, direct link, or DLNA / UPnP</div>
+  <div class="lob-hints">
+    <div class="h"><span class="key">OPTIONS</span> Trocar de modo / Sair</div>
+    <div class="h"><span class="g t">△</span> Sair do aplicativo</div>
+  </div>
+</div>
+
+<script>
+// fake QR pattern (mockup only)
+(function(){
+  var svg=document.getElementById('qrsvg'); if(!svg) return;
+  var n=29, s='';
+  function finder(ox,oy){ for(var y=0;y<7;y++) for(var x=0;x<7;x++){ var on=(x===0||x===6||y===0||y===6)||(x>=2&&x<=4&&y>=2&&y<=4); if(on) s+='<rect x="'+(ox+x)+'" y="'+(oy+y)+'" width="1" height="1" fill="#0B0B0E"/>'; } }
+  finder(0,0); finder(n-7,0); finder(0,n-7);
+  var seed=1337; function rnd(){ seed=(seed*1103515245+12345)&0x7fffffff; return seed/0x7fffffff; }
+  for(var y=0;y<n;y++) for(var x=0;x<n;x++){
+    var inF=(x<8&&y<8)||(x>=n-8&&y<8)||(x<8&&y>=n-8);
+    if(inF) continue;
+    if(rnd()>0.52) s+='<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="#0B0B0E"/>';
+  }
+  svg.innerHTML=s;
+})();
+</script>
+</body>
+</html>
