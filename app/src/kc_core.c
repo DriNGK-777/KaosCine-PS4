@@ -70,6 +70,9 @@ int kc_manifest_base(const char *url, char *out, int cap)
 
     if (len >= (size_t)sl + suffix_len && memcmp(url + len - suffix_len, suffix, suffix_len) == 0) {
         len -= suffix_len;
+    } else if (len >= 5 && memcmp(url + len - 5, ".json", 5) == 0) {
+        /* Some other JSON document is not a Stremio addon manifest. */
+        return -1;
     }
     /* Accept addon base URL too (e.g. https://host/addon) for convenience. */
 
