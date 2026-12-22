@@ -750,8 +750,11 @@ static void kc_input_details(uint32_t pressed, uint64_t nowUs, KcAction *act) {
             const kc_video_t *v = &g_detail.videos[eps[g_epSel]];
             char id[KC_ID_MAX];
             char label[200];
-            const char *vid = v->id[0] ? v->id : kc_episode_id(g_detail.meta.id, v->season, v->episode, id, (int)sizeof(id));
-            if (!v->id[0]) vid = id;
+            const char *vid = v->id;
+            if (!vid || !vid[0]) {
+                if (kc_episode_id(g_detail.meta.id, v->season, v->episode, id, (int)sizeof(id)) == 0) vid = id;
+                else vid = g_detail.meta.id;
+            }
             snprintf(label, sizeof(label), "%s  T%dE%d", g_detail.meta.name[0] ? g_detail.meta.name : g_detail.meta.id, v->season, v->episode);
             kc_open_streams(vid, label, nowUs);
             return;
