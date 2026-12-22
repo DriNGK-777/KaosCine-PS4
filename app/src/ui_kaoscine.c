@@ -281,7 +281,7 @@ static const char *TAB_NAMES[KC_TAB_COUNT] = {
     "Filmes", "Series", "TV ao Vivo", "Buscar", "Addons"
 };
 
-static void kc_text_shadow(Gfx *g, int x, int y, const char *s, int sc, GfxColor c) {
+static void __attribute__((unused)) kc_text_shadow(Gfx *g, int x, int y, const char *s, int sc, GfxColor c) {
     gfx_text(g, x + 2, y + 2, s, sc, KC_INK);
     gfx_text(g, x, y, s, sc, c);
 }
@@ -291,7 +291,7 @@ static void kc_text_center(Gfx *g, int cx, int y, const char *s, int sc, GfxColo
     gfx_text(g, cx - w / 2, y, s, sc, c);
 }
 
-static void kc_clip(char *dst, int cap, int maxW, int sc) {
+static void __attribute__((unused)) kc_clip(char *dst, int cap, int maxW, int sc) {
     int n;
     if (!dst || cap <= 0) return;
     dst[cap - 1] = '\0';
@@ -323,7 +323,7 @@ static void kc_clip(char *dst, int cap, int maxW, int sc) {
     }
 }
 
-static void kc_fmt_time(double sec, char *out, int cap) {
+static void __attribute__((unused)) kc_fmt_time(double sec, char *out, int cap) {
     int s, h, m;
     if (!out || cap <= 0) return;
     if (sec < 0) sec = 0;
