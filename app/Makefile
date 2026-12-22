@@ -1,11 +1,10 @@
-# PS4 Cast — package metadata.
-# STABLE title id: DirectPackageInstaller updates it in place (one icon). The
-# display TITLE carries the version, and /status reports APP_VER so we always
-# know which build is actually running.
-VERSION     := 04.79
-TITLE       := PS4 Cast $(VERSION)
-TITLE_ID    := PCST00001
-CONTENT_ID  := IV0000-PCST00001_00-PS4CAST000000001
+# KaosCine — package metadata.
+# STABLE title id: DirectPackageInstaller updates it in place (one icon).
+# /status reports APP_VER so we always know which build is actually running.
+VERSION     := 01.00
+TITLE       := KaosCine
+TITLE_ID    := KCPS00001
+CONTENT_ID  := IV0000-KCPS00001_00-KAOSCINE00000001
 
 # Stable receiver shell: conservative boot, dynamic playback stack.
 BOOT_MINIMAL := 0
@@ -106,7 +105,7 @@ sce_sys/param.sfo: Makefile
 	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ CATEGORY --type Utf8 --maxsize 4 --value 'gd'
 	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ CONTENT_ID --type Utf8 --maxsize 48 --value '$(CONTENT_ID)'
 	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ DOWNLOAD_DATA_SIZE --type Integer --maxsize 4 --value 0
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ SYSTEM_VER --type Integer --maxsize 4 --value 0
+	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ SYSTEM_VER --type Integer --maxsize 4 --value 0x05050000
 	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ TITLE --type Utf8 --maxsize 128 --value '$(TITLE)'
 	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ TITLE_ID --type Utf8 --maxsize 12 --value '$(TITLE_ID)'
 	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ VERSION --type Utf8 --maxsize 8 --value '$(VERSION)'

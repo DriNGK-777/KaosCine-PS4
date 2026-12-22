@@ -5,7 +5,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-export OO_PS4_TOOLCHAIN="$HERE/oo/OpenOrbis/PS4Toolchain"
+export OO_PS4_TOOLCHAIN="${OO_PS4_TOOLCHAIN:-$HERE/oo/OpenOrbis/PS4Toolchain}"
 # PkgTool.Core is a self-contained .NET executable. macOS periodically removes
 # files from its default per-process extraction directory while the tool is
 # starting, producing a random "PkgTool.Core.dll does not exist" failure. Keep
@@ -19,7 +19,7 @@ if [ ! -d "$OO_PS4_TOOLCHAIN" ]; then
 fi
 
 # Ensure the macOS create-fself alias exists (release ships create-fself-macos).
-if [ ! -e "$OO_PS4_TOOLCHAIN/bin/macos/create-fself" ]; then
+if [ "$(uname -s)" = "Darwin" ] && [ ! -e "$OO_PS4_TOOLCHAIN/bin/macos/create-fself" ]; then
     ln -sf create-fself-macos "$OO_PS4_TOOLCHAIN/bin/macos/create-fself"
 fi
 
@@ -57,8 +57,7 @@ if ! make "$@"; then
     fi
 fi
 
-VER="$(awk -F':= *' '/^VERSION/{gsub(/[ \t]/,"",$2); print $2}' "$HERE/app/Makefile")"
-OUT="PS4-Cast-v${VER}.pkg"
+OUT="KaosCine_PS4_13.52.pkg"
 PKG="$(ls "$HERE/app/"*.pkg 2>/dev/null | head -1)"
 if [ -n "$PKG" ] && [ -f "$PKG" ]; then
     mkdir -p "$HERE/dist"
