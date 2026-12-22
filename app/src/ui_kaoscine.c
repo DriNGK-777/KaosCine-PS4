@@ -4,6 +4,9 @@
 #include "ui.h"
 #include "wallclock.h"
 #include "kc_core.h"
+#include "kc_json.h"
+#include "kc_addons.h"
+#include "posters.h"
 #include "httpd.h"
 #include "httpd_channels.h"
 #include "epg.h"
@@ -12,6 +15,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 static const GfxColor KC_CAST_BLUE = { 0x5B, 0x8C, 0xFF };
 static const GfxColor KC_CAST_TXT  = { 0xF3, 0xF6, 0xFF };
@@ -286,6 +290,19 @@ static struct {
     int tvSel;
     int tvScroll;
 
+    /* Catalog grid (Movies/Series) */
+    kc_catalog_ref_t refs[32];
+    int nrefs;
+    int refSel;
+    int batch; /* 0-based page index */
+    int loading;
+    kc_meta_t metas[KC_MAX_METAS];
+    int nmetas;
+    int col;
+    int row;
+    int scrollRow;
+    char err[160];
+
     /* toast */
     char toast[128];
     uint64_t toastUntilUs;
@@ -382,6 +399,46 @@ static void kc_tv_clamp_scroll(void) {
     if (g_c.tvScroll < 0) g_c.tvScroll = 0;
 }
 
+static const char *kc_tab_type(KcTab tab) {
+    return (tab == KC_TAB_SERIES) ? "series" : "movie";
+}
+
+static void kc_grid_reset(void) {
+    g_c.nmetas = 0;
+    g_c.col = 0;
+    g_c.row = 0;
+    g_c.scrollRow = 0;
+    g_c.err[0] = '\0';
+}
+
+static void kc_load_catalog(uint64_t nowUs) {
+    const kc_catalog_ref_t *r;
+    (void)nowUs;
+    if (g_c.nrefs <= 0 || g_c.refSel < 0 || g_c.refSel >= g_c.nrefs) {
+        g_c.loading = 0;
+        return;
+    }
+    r = &g_c.refs[g_c.refSel];
+    g_c.loading = 1;
+    g_c.err[0] = '\0';
+    if (kc_request_catalog(r->addonIdx, r->type, r->id, "", g_c.batch * 100) < 0) {
+        g_c.loading = 0;
+        snprintf(g_c.err, sizeof(g_c.err), "Falha ao pedir catalogo");
+    }
+}
+
+static void kc_catalog_enter(KcTab tab, uint64_t nowUs) {
+    const char *type = kc_tab_type(tab);
+    g_c.nrefs = kc_catalog_refs(type, g_c.refs, 32);
+    g_c.refSel = 0;
+    g_c.batch = 0;
+    g_c.loading = 0;
+    kc_grid_reset();
+    if (g_c.nrefs > 0) {
+        kc_load_catalog(nowUs);
+    }
+}
+
 static void kc_tab_enter(KcTab tab) {
     if (tab == KC_TAB_LIVE) {
         int rc = httpd_chan_rail_count();
@@ -392,6 +449,11 @@ static void kc_tab_enter(KcTab tab) {
         g_c.tvSel = 0;
         g_c.tvScroll = 0;
         kc_tv_clamp_scroll();
+        return;
+    }
+    if (tab == KC_TAB_MOVIES || tab == KC_TAB_SERIES) {
+        kc_catalog_enter(tab, 0);
+        return;
     }
 }
 
@@ -487,9 +549,77 @@ static void kc_input_live(uint32_t pressed, uint64_t nowUs, KcAction *act) {
     }
 }
 
+static void kc_ui_open_details(const kc_meta_t *m) {
+    (void)m;
+    kc_toast("Detalhes em breve", 0);
+}
+
+static void kc_input_catalog(uint32_t pressed, uint64_t nowUs, KcAction *act) {
+    (void)act;
+    if (g_c.nrefs > 0) {
+        if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
+            g_c.refSel = (g_c.refSel + 1) % g_c.nrefs;
+            g_c.batch = 0;
+            kc_grid_reset();
+            kc_load_catalog(nowUs);
+            return;
+        }
+        if (pressed & ORBIS_PAD_BUTTON_L2) {
+            g_c.refSel = (g_c.refSel + g_c.nrefs - 1) % g_c.nrefs;
+            g_c.batch = 0;
+            kc_grid_reset();
+            kc_load_catalog(nowUs);
+            return;
+        }
+        if (pressed & ORBIS_PAD_BUTTON_R2) {
+            g_c.refSel = (g_c.refSel + 1) % g_c.nrefs;
+            g_c.batch = 0;
+            kc_grid_reset();
+            kc_load_catalog(nowUs);
+            return;
+        }
+    }
+
+    if (g_c.nmetas <= 0) {
+        if (pressed & ORBIS_PAD_BUTTON_LEFT) {
+            g_c.focus = 1;
+            g_c.sideSel = (int)g_c.tab;
+        }
+        return;
+    }
+
+    if (pressed & ORBIS_PAD_BUTTON_LEFT) {
+        if (g_c.col == 0) { g_c.focus = 1; g_c.sideSel = (int)g_c.tab; return; }
+        kc_grid_move(&g_c.col, &g_c.row, -1, 0, KC_GRID_COLS, g_c.nmetas);
+        g_c.scrollRow = kc_grid_window(g_c.row, g_c.scrollRow, KC_GRID_ROWS);
+        return;
+    }
+    if (pressed & ORBIS_PAD_BUTTON_RIGHT) {
+        kc_grid_move(&g_c.col, &g_c.row, 1, 0, KC_GRID_COLS, g_c.nmetas);
+        g_c.scrollRow = kc_grid_window(g_c.row, g_c.scrollRow, KC_GRID_ROWS);
+        return;
+    }
+    if (pressed & ORBIS_PAD_BUTTON_UP) {
+        kc_grid_move(&g_c.col, &g_c.row, 0, -1, KC_GRID_COLS, g_c.nmetas);
+        g_c.scrollRow = kc_grid_window(g_c.row, g_c.scrollRow, KC_GRID_ROWS);
+        return;
+    }
+    if (pressed & ORBIS_PAD_BUTTON_DOWN) {
+        kc_grid_move(&g_c.col, &g_c.row, 0, 1, KC_GRID_COLS, g_c.nmetas);
+        g_c.scrollRow = kc_grid_window(g_c.row, g_c.scrollRow, KC_GRID_ROWS);
+        return;
+    }
+    if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+        int idx = g_c.row * KC_GRID_COLS + g_c.col;
+        if (idx >= 0 && idx < g_c.nmetas) kc_ui_open_details(&g_c.metas[idx]);
+        return;
+    }
+}
+
 static void kc_input_tab(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act) {
     (void)held;
     if (g_c.tab == KC_TAB_LIVE) { kc_input_live(pressed, nowUs, act); return; }
+    if (g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES) { kc_input_catalog(pressed, nowUs, act); return; }
     (void)pressed; (void)nowUs; (void)act;
 }
 
@@ -631,6 +761,13 @@ static void draw_hints(Gfx *g) {
         h[n].b = UI_CIRCLE; h[n++].label = "Bouquets";
         h[n].b = UI_L1;     h[n++].label = "Aba";
         h[n].b = UI_R1;     h[n++].label = "Aba";
+    } else if (g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES) {
+        h[n].b = UI_CROSS;      h[n++].label = "Detalhes";
+        h[n].b = UI_SQUARE;     h[n++].label = "Catalogo";
+        h[n].b = UI_TRIANGLE;   h[n++].label = "Buscar";
+        h[n].b = UI_CIRCLE;     h[n++].label = "Voltar";
+        h[n].b = UI_L1;         h[n++].label = "Aba";
+        h[n].b = UI_R1;         h[n++].label = "Aba";
     } else {
         h[n].b = UI_CROSS;      h[n++].label = "Abrir";
         h[n].b = UI_CIRCLE;     h[n++].label = "Voltar";
@@ -819,13 +956,81 @@ static void kc_draw_live(Gfx *g, uint64_t nowUs) {
     }
 }
 
+static void kc_draw_catalog(Gfx *g, uint64_t nowUs) {
+    int x = KC_HEAD_X;
+    int y = 132;
+    char line[180];
+    (void)nowUs;
+
+    if (g_c.nrefs > 0 && g_c.refSel >= 0 && g_c.refSel < g_c.nrefs) {
+        const kc_catalog_ref_t *r = &g_c.refs[g_c.refSel];
+        char cname[80];
+        snprintf(cname, sizeof(cname), "%s", r->name[0] ? r->name : r->id);
+        kc_clip(cname, (int)sizeof(cname), 360, 2);
+        kc_panel(g, x, y, 420, 40, 8, KC_CARD);
+        gfx_text(g, x + 16, y + 10, cname, 2, KC_TXT);
+        gfx_text(g, x + 440, y + 12, "L2/R2 ou Quadrado troca catalogo", 2, KC_MUT);
+    } else {
+        gfx_text(g, x, y + 12, "Catalogo indisponivel", 2, KC_MUT);
+    }
+
+    if (g_c.loading) {
+        kc_text_center(g, x + (1920 - x - 56) / 2, 520, "Carregando...", 4, KC_TXT);
+        return;
+    }
+
+    if (g_c.err[0]) {
+        kc_text_center(g, x + (1920 - x - 56) / 2, 500, g_c.err, 3, KC_MUT);
+        return;
+    }
+
+    if (g_c.nmetas <= 0) {
+        const char *msg = (g_c.nrefs == 0 && kc_addon_count() == 0)
+            ? "Nenhum addon ativo - abra Addons"
+            : (g_c.nrefs == 0 ? "Addons ativos sem catalogo" : "Nenhum item neste catalogo");
+        kc_text_center(g, x + (1920 - x - 56) / 2, 500, msg, 3, KC_MUT);
+        return;
+    }
+
+    {
+        int startRow = g_c.scrollRow;
+        int endRow = startRow + KC_GRID_ROWS;
+        int i;
+        for (i = 0; i < g_c.nmetas; i++) {
+            int row = i / KC_GRID_COLS;
+            int col = i % KC_GRID_COLS;
+            int px, py, focused;
+            kc_meta_t *m;
+            if (row < startRow || row >= endRow) continue;
+            m = &g_c.metas[i];
+            px = x + col * (KC_POSTER_W + KC_POSTER_GAP_X);
+            py = KC_GRID_TOP + (row - startRow) * (KC_POSTER_H + KC_POSTER_GAP_Y + 34);
+            focused = (g_c.focus == 0 && row == g_c.row && col == g_c.col);
+
+            if (focused) {
+                gfx_rect(g, px - 4, py - 4, KC_POSTER_W + 8, 4, KC_ACCENT);
+                gfx_rect(g, px - 4, py + KC_POSTER_H, KC_POSTER_W + 8, 4, KC_ACCENT);
+                gfx_rect(g, px - 4, py - 4, 4, KC_POSTER_H + 8, KC_ACCENT);
+                gfx_rect(g, px + KC_POSTER_W, py - 4, 4, KC_POSTER_H + 8, KC_ACCENT);
+            }
+            kc_panel(g, px, py, KC_POSTER_W, KC_POSTER_H, 8, KC_CARD_HI);
+            if (m->poster[0]) {
+                poster_request(m->poster);
+                poster_draw(g, px, py, KC_POSTER_W, KC_POSTER_H, m->poster);
+            }
+
+            snprintf(line, sizeof(line), "%s", m->name[0] ? m->name : m->id);
+            kc_clip(line, (int)sizeof(line), KC_POSTER_W - 8, 2);
+            gfx_text(g, px, py + KC_POSTER_H + 8, line, 2, focused ? KC_TXT : KC_MUT);
+        }
+    }
+}
+
 static void kc_draw_root(Gfx *g, uint64_t nowUs) {
     switch (g_c.tab) {
         case KC_TAB_MOVIES:
-            draw_placeholder(g, "Filmes");
-            break;
         case KC_TAB_SERIES:
-            draw_placeholder(g, "Series");
+            kc_draw_catalog(g, nowUs);
             break;
         case KC_TAB_LIVE:
             kc_draw_live(g, nowUs);
@@ -873,6 +1078,31 @@ void kc_ui_show_live(void) {
 }
 
 void kc_ui_tick(uint64_t nowUs) {
+    kc_reply_t rep;
+    poster_tick();
+    while (kc_poll_reply(&rep)) {
+        if (rep.type == KC_REQ_CATALOG) {
+            g_c.loading = 0;
+            if (rep.ok && rep.data) {
+                int count = 0;
+                if (kc_catalog_parse((const char *)rep.data, rep.len, g_c.metas, KC_MAX_METAS, &count) == 0) {
+                    g_c.nmetas = count;
+                    g_c.col = 0; g_c.row = 0; g_c.scrollRow = 0;
+                    g_c.err[0] = '\0';
+                    if (count == 0) snprintf(g_c.err, sizeof(g_c.err), "Catalogo vazio");
+                } else {
+                    g_c.nmetas = 0;
+                    snprintf(g_c.err, sizeof(g_c.err), "Falha ao ler catalogo");
+                }
+            } else {
+                g_c.nmetas = 0;
+                snprintf(g_c.err, sizeof(g_c.err), "Falha ao carregar catalogo");
+            }
+            if (rep.data) free(rep.data);
+        } else {
+            if (rep.data) free(rep.data);
+        }
+    }
     (void)nowUs;
 }
 
@@ -957,6 +1187,8 @@ void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act)
         if (g_c.view == KC_VIEW_ROOT) {
             if (g_c.tab == KC_TAB_LIVE) {
                 /* kc_input_live handles LEFT (rail edge -> sidebar). */
+            } else if (g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES) {
+                /* kc_input_catalog handles left edge (col 0 -> sidebar). */
             } else {
                 g_c.focus = 1;
                 g_c.sideSel = (int)g_c.tab;
