@@ -16,7 +16,12 @@ int main(void) {
 
     CHECK(kc_manifest_base("https://host/manifest.json", out, sizeof out) == 0 && strcmp(out, "https://host") == 0);
     CHECK(kc_manifest_base("http://h:7000/addon/manifest.json?t=1", out, sizeof out) == 0 && strcmp(out, "http://h:7000/addon") == 0);
-    CHECK(kc_manifest_base("https://host/x.json", out, sizeof out) == -1);
+    CHECK(kc_manifest_base("https://host/addon", out, sizeof out) == 0 && strcmp(out, "https://host/addon") == 0);
+    CHECK(kc_manifest_base("https://host/addon/", out, sizeof out) == 0 && strcmp(out, "https://host/addon") == 0);
+    CHECK(kc_manifest_base("https://host/addon?t=1", out, sizeof out) == 0 && strcmp(out, "https://host/addon") == 0);
+    CHECK(kc_manifest_base("https://host/", out, sizeof out) == 0 && strcmp(out, "https://host") == 0);
+    CHECK(kc_manifest_base("https://host", out, sizeof out) == 0 && strcmp(out, "https://host") == 0);
+    CHECK(kc_manifest_base("https://", out, sizeof out) == -1);
     CHECK(kc_manifest_base("ftp://host/manifest.json", out, sizeof out) == -1);
     CHECK(kc_manifest_base("https://host/manifest.json", out, 10) == -1);
 

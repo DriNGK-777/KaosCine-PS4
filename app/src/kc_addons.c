@@ -304,26 +304,32 @@ void kc_addons_init(void) {
         static const char *const priv[] = KC_PRIVATE_ADDONS;
         int changed = 0;
         int k;
+        scePthreadMutexLock(&g_mtx);
         for (k = 0; priv[k]; k++) {
             char base[KC_URL_MAX];
+            char manifestUrl[KC_URL_MAX];
             kc_addon_t *a;
             if (kc_manifest_base(priv[k], base, (int)sizeof(base)) != 0) continue;
+            if (snprintf(manifestUrl, sizeof(manifestUrl), "%s/manifest.json", base) >= (int)sizeof(manifestUrl)) continue;
             /* never overwrite enabled/removal choice of existing entry */
             {
                 int found = -1;
                 int i;
-                for (i = 0; i < g_n; i++) if (strcmp(g_addons[i].url, priv[k]) == 0) { found = i; break; }
+                for (i = 0; i < g_n; i++) {
+                    if (strcmp(g_addons[i].url, manifestUrl) == 0 || strcmp(g_addons[i].base, base) == 0) { found = i; break; }
+                }
                 if (found >= 0) continue;
             }
             if (g_n >= KC_MAX_ADDONS) break;
             a = &g_addons[g_n++];
             memset(a, 0, sizeof(*a));
-            snprintf(a->url, sizeof(a->url), "%s", priv[k]);
+            snprintf(a->url, sizeof(a->url), "%s", manifestUrl);
             snprintf(a->base, sizeof(a->base), "%s", base);
             a->enabled = 1;
             changed = 1;
         }
         if (changed) save_addons_locked();
+        scePthreadMutexUnlock(&g_mtx);
     }
 
     for (int i = 0; i < g_n && cnt < KC_BATCH_MAX; i++) {
@@ -410,12 +416,14 @@ int kc_addon_add(const char *manifestUrl) {
     if (len == 0 || len >= sizeof(url)) return -1;
     memcpy(url, manifestUrl, len + 1);
     s = url;
-    while (*s == ' ') s++;
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
     e = s + strlen(s);
-    while (e > s && e[-1] == ' ') *--e = '\0';
+    while (e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n')) *--e = '\0';
     if (!s[0]) return -1;
     if (s != url) memmove(url, s, strlen(s) + 1);
     if (kc_manifest_base(url, base, (int)sizeof(base)) != 0) return -1;
+    /* Normalize: store the full manifest.json URL. */
+    if (snprintf(url, sizeof(url), "%s/manifest.json", base) >= (int)sizeof(url)) return -1;
 
     scePthreadMutexLock(&g_mtx);
     if (g_n >= KC_MAX_ADDONS) {

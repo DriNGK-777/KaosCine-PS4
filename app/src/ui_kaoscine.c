@@ -1678,7 +1678,7 @@ static void kc_draw_addons(Gfx *g, uint64_t nowUs) {
     if (n <= 0) {
         kc_panel(g, x, 330, 1100, 220, 16, KC_CARD);
         gfx_text(g, x + 42, 386, "Nenhum addon instalado", 4, KC_TXT);
-        gfx_text(g, x + 42, 454, "Pressione X em \"Adicionar addon\" e informe a URL do manifest.json", 2, KC_MUT);
+        gfx_text(g, x + 42, 454, "Pressione X em \"Adicionar addon\" e informe a URL do addon ou manifest.json", 2, KC_MUT);
     } else {
         int listY = 296;
         int itemH = 104;
@@ -1839,7 +1839,7 @@ void kc_ui_tick(uint64_t nowUs) {
                 } else if (rc == -2) {
                     snprintf(g_addonErr, sizeof(g_addonErr), "Addon ja adicionado ou limite de 16 addons atingido");
                 } else {
-                    snprintf(g_addonErr, sizeof(g_addonErr), "URL invalida. Use http(s)://host/caminho/manifest.json");
+                    snprintf(g_addonErr, sizeof(g_addonErr), "URL invalida. Use http(s)://host/addon ou .../manifest.json");
                 }
             }
         } else if (ir == -1) {

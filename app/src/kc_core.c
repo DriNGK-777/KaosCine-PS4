@@ -66,10 +66,13 @@ int kc_manifest_base(const char *url, char *out, int cap)
             break;
         }
     }
-    if (len < (size_t)sl + suffix_len) return -1;
-    if (memcmp(url + len - suffix_len, suffix, suffix_len) != 0) return -1;
+    while (len > (size_t)sl && url[len - 1] == '/') len--;
 
-    len -= suffix_len;
+    if (len >= (size_t)sl + suffix_len && memcmp(url + len - suffix_len, suffix, suffix_len) == 0) {
+        len -= suffix_len;
+    }
+    /* Accept addon base URL too (e.g. https://host/addon) for convenience. */
+
     // Host part must be non-empty: at least one char after scheme, not '/'.
     if (len <= (size_t)sl || url[sl] == '/') return -1;
     if (len + 1 > (size_t)cap) return -1;

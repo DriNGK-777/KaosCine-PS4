@@ -299,13 +299,14 @@ void ime_input(uint32_t pressed, uint32_t held, uint64_t nowUs) {
 
 static void draw_key(Gfx *g, int x, int y, int w, int h, const char *label, int focused) {
     GfxColor bg = focused ? KC_ACCENT : KC_CARD_HI;
-    GfxColor fg = focused ? KC_TXT : KC_TXT;
-    int tw, tx, ty;
-    gfx_round_a(g, x, y, w, h, 10, bg, 255);
-    tw = gfx_text_w(label, 2);
+    GfxColor fg = KC_TXT;
+    int tw, tx, ty, scale;
+    scale = (strlen(label) > 1) ? 3 : 4;
+    gfx_round_a(g, x, y, w, h, 12, bg, 255);
+    tw = gfx_text_w(label, scale);
     tx = x + (w - tw) / 2;
-    ty = y + (h - 16) / 2;
-    gfx_text(g, tx, ty, label, 2, fg);
+    ty = y + (h - scale * 8) / 2;
+    gfx_text(g, tx, ty, label, scale, fg);
 }
 
 void ime_draw(Gfx *g, uint64_t nowUs) {
@@ -315,33 +316,33 @@ void ime_draw(Gfx *g, uint64_t nowUs) {
     if (!g_active || !g) return;
 
     {
-        int panelX = 330;
-        int panelY = 540;
-        int panelW = 1560;
-        int panelH = 504;
-        int pad = 30;
-        int gap = 10;
-        int keyH = 78;
+        int panelX = 140;
+        int panelY = 250;
+        int panelW = 1640;
+        int panelH = 760;
+        int pad = 36;
+        int gap = 14;
+        int keyH = 108;
         int gridX = panelX + pad;
         int gridW = panelW - pad * 2;
-        int keyW = (gridW - gap * 9) / 10; /* 139 */
+        int keyW = (gridW - gap * 9) / 10;
         int row3W = (gridW - gap * 5) / 6;
-        int fieldY = panelY + 72;
-        int fieldH = 58;
-        int rowsY = fieldY + fieldH + 24;
+        int fieldY = panelY + 92;
+        int fieldH = 84;
+        int rowsY = fieldY + fieldH + 34;
         char tmp[2];
         UiHint hints[3];
 
-        gfx_round_a(g, panelX, panelY, panelW, panelH, 26, KC_CARD, 255);
-        gfx_text(g, panelX + pad, panelY + 26, g_title[0] ? g_title : "Teclado", 3, KC_MUT);
+        gfx_round_a(g, panelX, panelY, panelW, panelH, 28, KC_CARD, 245);
+        gfx_text(g, panelX + pad, panelY + 30, g_title[0] ? g_title : "Teclado", 4, KC_MUT);
 
         /* text field */
-        gfx_round_a(g, gridX, fieldY, gridW, fieldH, 10, KC_SIDE, 255);
-        gfx_text(g, gridX + 16, fieldY + 18, g_text.buf, 3, KC_TXT);
+        gfx_round_a(g, gridX, fieldY, gridW, fieldH, 12, KC_SIDE, 255);
+        gfx_text(g, gridX + 20, fieldY + 28, g_text.buf, 3, KC_TXT);
         /* cursor blink */
         if (((nowUs / 500000ULL) % 2ULL) == 0ULL) {
-            int cx = gridX + 16 + gfx_text_w(g_text.buf, 3);
-            gfx_rect(g, cx + 2, fieldY + 12, 4, 34, KC_ACCENT2);
+            int cx = gridX + 20 + gfx_text_w(g_text.buf, 3);
+            gfx_rect(g, cx + 4, fieldY + 20, 5, 44, KC_ACCENT2);
         }
 
         for (int row = 0; row < 3; row++) {
@@ -362,6 +363,6 @@ void ime_draw(Gfx *g, uint64_t nowUs) {
         hints[0].b = UI_CROSS; hints[0].label = "Selecionar";
         hints[1].b = UI_CIRCLE; hints[1].label = "Cancelar";
         hints[2].b = UI_SQUARE; hints[2].label = "Apagar";
-        ui_hints(g, panelX + pad, panelY + panelH - 44, hints, 3, 2, KC_MUT, 0);
+        ui_hints(g, panelX + pad, panelY + panelH - 56, hints, 3, 3, KC_MUT, 0);
     }
 }
