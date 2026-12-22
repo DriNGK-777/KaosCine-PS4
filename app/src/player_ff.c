@@ -461,6 +461,7 @@ int player_init(void) {
 static void player_teardown(void) {
     op_abort_window(0);   // teardown raises its own aborts; none may race its closes from main
     uint64_t st0 = sceKernelGetProcessTime(), stDec = st0, stFetch = st0;
+    trace_mark("teardown begin self=%p threaded=%d hls=%d audioUp=%d", (void *)scePthreadSelf(), g_threaded, g_isHls, g_audioThreadUp);
 #if PLAYER_DECODE_THREAD
     if (g_threaded) {
         g_decStop = 1;
@@ -477,9 +478,12 @@ static void player_teardown(void) {
         scePthreadCondSignal(&g_fqNotFull);
         scePthreadCondSignal(&g_fqNotEmpty);
         scePthreadMutexUnlock(&g_fqMtx);
+        trace_mark("teardown dec join begin");
         scePthreadJoin(g_decThread, NULL);
+        trace_mark("teardown dec join done");
         stDec = sceKernelGetProcessTime();
         seg_readahead_stop();           // join fetch thread, free buffered segs, destroy ring
+        trace_mark("teardown readahead stop done");
         stFetch = sceKernelGetProcessTime();
         snprintf(g_stopDiag, sizeof(g_stopDiag), "stop dec=%llu fetch=%llu ms",
                  (unsigned long long)((stDec - st0) / 1000),
@@ -494,15 +498,18 @@ static void player_teardown(void) {
     g_decStop = 0; g_decEof = 0; g_segFetchStop = 0;
 #endif
     // Stop the separate-audio thread before tearing down its demuxer/decoder.
+    trace_mark("teardown audio join begin up=%d", g_audioThreadUp);
     if (g_audioThreadUp) {
         g_audioStop = 1;
         hls_audio_abort();        // unblock a blocked audio-segment fetch
         scePthreadJoin(g_audioThread, NULL);
         g_audioThreadUp = 0;
     }
+    trace_mark("teardown audio join done");
     g_audioStop = 0; g_sepAudioEof = 0;
     audio_pause(0);
     audio_close();
+    trace_mark("teardown audio closed");
     if (g_swr)   { swr_free(&g_swr); }
     if (g_adec)  { avcodec_free_context(&g_adec); }
     if (g_aframe){ av_frame_free(&g_aframe); }
@@ -523,9 +530,13 @@ static void player_teardown(void) {
     if (g_hwPkt) { av_packet_free(&g_hwPkt); }
     g_useHw = 0; g_hwReorder = 0;
     sub_stream_closed();   // decode threads are joined: drop tracks, routing and the bitmap decoder
+    trace_mark("teardown sub closed");
     if (g_fmt)   { avformat_close_input(&g_fmt); }
+    trace_mark("teardown avformat closed");
     if (g_avio)  { av_freep(&g_avio->buffer); avio_context_free(&g_avio); }
+    trace_mark("teardown present stop begin");
     present_pool_stop();                 // join present workers before freeing buffers
+    trace_mark("teardown present stop done");
     if (g_lastShown) av_frame_free(&g_lastShown);
     g_nvFrame = NULL;                    // it was g_lastShown
     av_buffer_pool_uninit(&g_nv12Pool);  // decode thread joined; buffers still referenced outlive it
@@ -534,9 +545,13 @@ static void player_teardown(void) {
     if (g_isLocal) {
         if (g_localFd >= 0) sceKernelClose(g_localFd);
     } else if (g_isHls) {
+        trace_mark("teardown hls close begin");
         hls_close();
+        trace_mark("teardown hls close done");
     } else {
+        trace_mark("teardown httpsrc close begin");
         httpsrc_close();
+        trace_mark("teardown httpsrc close done");
     }
     g_localFd = -1; g_localSize = 0; g_isLocal = 0;
     g_isHls = 0;
@@ -553,6 +568,9 @@ static void player_teardown(void) {
     // re-raise them; a legitimate restart carries its target in its request.
     g_liveRestartPending = 0; g_hlsResumeSec = -1.0;
     snprintf(g_status, sizeof(g_status), "stopped");
+    trace_mark("teardown done dec=%llums fetch=%llums",
+               (unsigned long long)((stDec - st0) / 1000),
+               (unsigned long long)((stFetch - stDec) / 1000));
 }
 
 // Toggle the hardware-decode fast path at runtime (for A/B testing vs software).
@@ -1302,8 +1320,12 @@ static void *opener_main(void *arg) {
         scePthreadMutexUnlock(&g_opMtx);
         watchdog_open_job(1);
         pipe_lock();      // waits out a brief guarded call from another thread
+        uint64_t opT0 = sceKernelGetProcessTime();
+        trace_mark("opener job begin seq=%u kind=%d", (unsigned)g_opJob.seq, (int)g_opJob.kind);
         int rc = open_job_run(&g_opJob);
         pipe_leave();
+        trace_mark("opener job end seq=%u kind=%d rc=%d ms=%llu", (unsigned)g_opJob.seq,
+                   (int)g_opJob.kind, rc, (unsigned long long)((sceKernelGetProcessTime() - opT0) / 1000));
         watchdog_open_job(0);
         scePthreadMutexLock(&g_opMtx);
         open_job_done(&g_opJob, rc);

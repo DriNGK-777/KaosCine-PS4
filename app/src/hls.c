@@ -433,14 +433,19 @@ static void prefetch_clear_locked(void) {
 
 static void prefetch_stop(void) {
     if (g_prefUp) {
+        trace_mark("pref stop begin self=%p", (void *)scePthreadSelf());
         scePthreadMutexLock(&g_prefMtx);
         g_prefStop = 1;
         scePthreadCondSignal(&g_prefCond);
         scePthreadMutexUnlock(&g_prefMtx);
+        trace_mark("pref abort begin");
         aseg_abort();
+        trace_mark("pref abort done");
         watchdog_kick();
         watchdog_note("join/pref");
+        trace_mark("pref join begin");
         scePthreadJoin(g_prefThread, NULL);
+        trace_mark("pref join done");
         watchdog_kick();
         scePthreadCondDestroy(&g_prefCond);
         scePthreadMutexDestroy(&g_prefMtx);
@@ -713,14 +718,19 @@ static void apref_clear_locked(void) {
 
 static void apref_stop(void) {
     if (g_aprefUp) {
+        trace_mark("apref stop begin self=%p", (void *)scePthreadSelf());
         scePthreadMutexLock(&g_aprefMtx);
         g_aprefStop = 1;
         scePthreadCondSignal(&g_aprefCond);
         scePthreadMutexUnlock(&g_aprefMtx);
+        trace_mark("apref abort begin");
         aseg_abort();
+        trace_mark("apref abort done");
         watchdog_kick();
         watchdog_note("join/apref");
+        trace_mark("apref join begin");
         scePthreadJoin(g_aprefThread, NULL);
+        trace_mark("apref join done");
         watchdog_kick();
         scePthreadCondDestroy(&g_aprefCond);
         scePthreadMutexDestroy(&g_aprefMtx);
@@ -892,14 +902,20 @@ void hls_close(void) {
     g_active = 0;     // ...and hls_next_segment's retry loop re-checks this every pass
     watchdog_note("close/apref-stop");
     apref_stop();
+    trace_mark("hls close apref done");
     watchdog_note("close/pref-stop");
     prefetch_stop();
+    trace_mark("hls close pref done open=%d", g_open);
     watchdog_note("close/httpsrc");
     if (g_open) { httpsrc_close(); g_open = 0; }
+    trace_mark("hls close httpsrc done");
     watchdog_note("close/free");
     free_segs();
+    trace_mark("hls close free_segs done");
     free_asegs();
+    trace_mark("hls close free_asegs done");
     g_active = 0; g_segPos = 0; g_initPending = 0; g_externalSegFetch = 0;
+    trace_mark("hls close done gen=%u", g_openGen);
 }
 
 // Fetch an entire (small) resource into a malloc'd NUL-terminated buffer.
@@ -1630,7 +1646,7 @@ int hls_next_segment(uint8_t **outBuf, int *outLen, int *outResetGen) {
 
 int hls_has_audio(void) { return g_audioReady; }
 
-void hls_audio_abort(void) { g_aAbort = 1; apref_stop(); aseg_abort(); }
+void hls_audio_abort(void) { trace_mark("hls audio abort begin"); g_aAbort = 1; apref_stop(); aseg_abort(); trace_mark("hls audio abort done"); }
 
 // Make sure the current in-RAM audio segment has unread bytes; fetch the next
 // audio segment (init first) when the current one is drained. Returns 0 ready,

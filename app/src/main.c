@@ -32,6 +32,8 @@
 #include "logo.h"
 #include "httpd_channels.h"
 #include "kc_addons.h"
+#include "posters.h"
+#include "trace.h"
 #endif
 
 #ifndef BOOT_MINIMAL
@@ -1047,6 +1049,7 @@ int main(void) {
     epg_start();      // programme guide: waits for a network and a guide link itself
     logo_init();      // channel logos: fetched and decoded on their own thread
     kc_addons_init(); // KaosCine addon store + background worker (seeds private addon)
+    poster_init();    // poster fetch/decode worker (poster_tick runs in kc_ui_tick)
     char ip[32] = "";
     unsigned ipGen = ~0u;
     int net_ok = 0;
@@ -1102,6 +1105,13 @@ int main(void) {
         }
         g_wdBusy = 0;                               // loop is alive again -> back to the strict 15s grace
         uint64_t now = sceKernelGetProcessTime();
+        {
+            static uint64_t lastAlive = 0;
+            if (now - lastAlive >= 30ULL * 1000 * 1000) {
+                lastAlive = now;
+                trace_mark("alive mode=%d started=%d opening=%d", (int)appMode, player_started(), player_opening());
+            }
+        }
         uint32_t pressed = pad_poll(&pad);
         pressed |= __sync_lock_test_and_set(&g_remotePressed, 0);
         uint32_t held = pad_held(&pad) | g_remoteDown;

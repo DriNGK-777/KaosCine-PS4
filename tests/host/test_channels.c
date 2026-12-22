@@ -4,12 +4,17 @@
 // /channel/* endpoints. Files go under a temp dir via the libkernel shim.
 #include "httpd_channels.h"
 #include "httpd.h"
+#include "trace.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+// Host stub: the channel store only emits trace markers.
+void trace_mark(const char *fmt, ...) { (void)fmt; }
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { failures++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)

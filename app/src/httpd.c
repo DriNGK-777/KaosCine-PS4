@@ -1611,9 +1611,13 @@ void httpd_freetv_status(char *out, int cap, int *busy) {
 static void freetv_job(PlaylistJob *job) {
     char msg[160], *m3u = NULL, *list = NULL;
     int found = 0, added = 0, n = 0;
+    trace_mark("freetv job begin sock=%d langs=%d first=%d", (int)job->sock, job->opts.nLangs, job->opts.nFirst);
     freetv_set_msg("Downloading the free channel list...");
-    if (freetv_load(&job->opts, &m3u, &found, msg, sizeof(msg)) == 0) {
+    int rc = freetv_load(&job->opts, &m3u, &found, msg, sizeof(msg));
+    trace_mark("freetv job load rc=%d found=%d msg=%s", rc, found, msg);
+    if (rc == 0) {
         list = httpd_channels_add_playlist(m3u, &added, &n);
+        trace_mark("freetv job add added=%d json=%d", added, n);
         char done[200];
         snprintf(done, sizeof(done), "%s, %d new added", msg, added);
         snprintf(msg, sizeof(msg), "%s", done);
@@ -1621,6 +1625,7 @@ static void freetv_job(PlaylistJob *job) {
     free(m3u);
     freetv_set_msg(msg);
     if (job->sock >= 0) {
+        trace_mark("freetv job send sock=%d json=%d", (int)job->sock, n);
         size_t cap = (size_t)n + 1024;
         char *j = malloc(cap);
         if (j) {
@@ -1637,10 +1642,12 @@ static void freetv_job(PlaylistJob *job) {
         }
     }
     free(list);
+    trace_mark("freetv job end");
 }
 
 static void *playlist_worker(void *arg) {
     PlaylistJob *job = (PlaylistJob *)arg;
+    trace_mark("playlist worker begin freetv=%d sock=%d", job->freetv, (int)job->sock);
     if (job->freetv) {
         freetv_job(job);
     } else {
@@ -1659,6 +1666,7 @@ static void *playlist_worker(void *arg) {
         else send_response(job->sock, "200 OK", "application/json", "[]", 2);
         free(out);
     }
+    trace_mark("playlist worker end sock=%d", (int)job->sock);
     if (job->sock >= 0) sceNetSocketClose(job->sock);
     scePthreadMutexLock(&g_mtx); g_plist_active = 0; scePthreadMutexUnlock(&g_mtx);
     free(job);
@@ -1673,7 +1681,7 @@ static int start_list_job(PlaylistJob *job) {
     int busy = g_plist_active;
     if (!busy) g_plist_active = 1;
     scePthreadMutexUnlock(&g_mtx);
-    if (busy) { free(job); return 1; }
+    if (busy) { trace_mark("playlist start busy"); free(job); return 1; }
     OrbisPthreadAttr attr;
     OrbisPthreadAttr *pattr = NULL;
     int attrInit = scePthreadAttrInit(&attr) == 0;
@@ -1682,6 +1690,7 @@ static int start_list_job(PlaylistJob *job) {
     int trc = scePthreadCreate(&worker, pattr, playlist_worker, job, "ps4cast_plist");
     if (attrInit) scePthreadAttrDestroy(&attr);
     if (trc != 0) {
+        trace_mark("playlist thread create fail rc=%d", trc);
         scePthreadMutexLock(&g_mtx); g_plist_active = 0; scePthreadMutexUnlock(&g_mtx);
         free(job);
         return -1;

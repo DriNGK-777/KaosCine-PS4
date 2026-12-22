@@ -1,6 +1,7 @@
 // freetv_net.c — download iptv-org's playlists for freetv.c.
 #include "freetv_net.h"
 #include "aseg.h"
+#include "trace.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,11 +27,14 @@ static int fetch_list(const char *path, int *baseIdx, char **text) {
         snprintf(url, sizeof(url), "%s%s", g_base[0] ? g_base : BASES[bi], path);
         uint8_t *buf = NULL;
         int len = 0;
-        if (aseg_fetch_ui(url, &buf, &len) == 0 && buf && len > 0) {
+        int rc = aseg_fetch_ui(url, &buf, &len);
+        trace_mark("freetv fetch %s mirror=%d rc=%d len=%d", path, bi, rc, len);
+        if (rc == 0 && buf && len > 0) {
             uint8_t *nt = realloc(buf, (size_t)len + 1);
             if (nt) {
                 nt[len] = '\0';
                 if (strstr((char *)nt, "#EXTM3U")) { *text = (char *)nt; *baseIdx = bi; return 0; }
+                trace_mark("freetv fetch %s mirror=%d no #EXTM3U", path, bi);
                 buf = nt;
             }
         }
@@ -44,6 +48,7 @@ int freetv_load(const FreeTvOpts *o, char **m3u, int *count, char *msg, int msgC
     *count = 0;
     FreeTv *b = freetv_new(o);
     if (!b) { snprintf(msg, (size_t)msgCap, "Out of memory"); return -1; }
+    trace_mark("freetv load begin langs=%d first=%d", o->nLangs, o->nFirst);
     int baseIdx = 0, got = 0, failed = 0;
     char missed[128] = "";
     for (int i = 0; i < o->nLangs + o->nFirst; i++) {
@@ -58,17 +63,21 @@ int freetv_load(const FreeTvOpts *o, char **m3u, int *count, char *msg, int msgC
         }
         char *text = NULL;
         if (fetch_list(path, &baseIdx, &text) == 0) {
+            int before = freetv_count(b);
             freetv_add(b, text, whole);
+            trace_mark("freetv list %s parsed=%d total=%d", path, freetv_count(b) - before, freetv_count(b));
             free(text);
             got++;
         } else {
             failed++;
+            trace_mark("freetv list %s failed", path);
             size_t k = strlen(missed);
             snprintf(missed + k, sizeof(missed) - k, "%s%s", k ? ", " : "", whole ? o->first[i - o->nLangs] : o->langs[i]);
         }
     }
     // The broadcasters' own sources don't depend on the directory.
     freetv_add_official(b);
+    trace_mark("freetv load lists done got=%d failed=%d count=%d", got, failed, freetv_count(b));
     if (freetv_count(b) == 0) {
         freetv_free(b);
         snprintf(msg, (size_t)msgCap, "Could not reach the iptv-org channel directory");
@@ -80,5 +89,6 @@ int freetv_load(const FreeTvOpts *o, char **m3u, int *count, char *msg, int msgC
     if (!got) snprintf(msg, (size_t)msgCap, "Could not reach the iptv-org channel directory; %d official channels found", *count);
     else if (failed) snprintf(msg, (size_t)msgCap, "%d channels found (could not download: %s)", *count, missed);
     else snprintf(msg, (size_t)msgCap, "%d channels found", *count);
+    trace_mark("freetv load done count=%d msg=%s", *count, msg);
     return 0;
 }

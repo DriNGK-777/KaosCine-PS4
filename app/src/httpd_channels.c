@@ -6,6 +6,7 @@
 #include "httpd_channels.h"
 #include "m3u.h"
 #include "httpd.h"
+#include "trace.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -243,10 +244,12 @@ void httpd_channels_save(void) {
                                   c->fav ? 1 : 0, C_TVG(c), C_LOGO(c));
         }
     }
+    int nChan = g_chanN;
     scePthreadMutexUnlock(&g_mtx);
-    if (!buf) return;
+    if (!buf) { trace_mark("chans save oom n=%d", nChan); return; }
     int fd = sceKernelOpen(CHAN_PATH, 0x0201 | 0x0400, 0666);
     if (fd >= 0) { sceKernelWrite(fd, buf, o); sceKernelClose(fd); }
+    trace_mark("chans save n=%d bytes=%u fd=%d", nChan, (unsigned)o, fd);
     free(buf);
 }
 
@@ -574,6 +577,8 @@ static int m3u_append(void *ctx, const M3uEntry *e) {
 char *httpd_channels_add_playlist(const char *text, int *added, int *len) {
     AddSet a;
     memset(&a, 0, sizeof(a));
+    int had = g_chanN;
+    trace_mark("chans add playlist begin existing=%d bytes=%u", had, (unsigned)strlen(text));
     scePthreadMutexLock(&g_mtx);
     for (int i = 0; i < g_chanN; i++) addset_put(&a, hash64(C_URL(&g_ch[i])));
     m3u_parse(text, URL_MAX, m3u_append, &a);
@@ -581,10 +586,12 @@ char *httpd_channels_add_playlist(const char *text, int *added, int *len) {
     scePthreadMutexUnlock(&g_mtx);
     free(a.h);
     if (added) *added = a.added;
+    trace_mark("chans add playlist parsed existing=%d added=%d total=%d", had, a.added, g_chanN);
     if (a.added) httpd_channels_save();
     scePthreadMutexLock(&g_mtx);
     char *j = chans_json(len);
     scePthreadMutexUnlock(&g_mtx);
+    trace_mark("chans add playlist json=%d", len ? *len : -1);
     return j;
 }
 
