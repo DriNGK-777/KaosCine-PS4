@@ -1766,7 +1766,7 @@ static void kc_draw_addons(Gfx *g, uint64_t nowUs) {
         gfx_text(g, bx + 40, by + 104, nm, 3, KC_MUT);
         {
             UiHint hh[2]; hh[0].b = UI_CROSS; hh[0].label = "Remover"; hh[1].b = UI_CIRCLE; hh[1].label = "Cancelar";
-            ui_hints(g, bx + 120, by + 172, hh, 2);
+            ui_hints(g, bx + 120, by + 172, hh, 2, 2, KC_MUT, 0);
         }
     }
 }
