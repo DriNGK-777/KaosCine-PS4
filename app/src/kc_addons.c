@@ -351,6 +351,16 @@ int kc_addon_validated(int idx) {
     return v;
 }
 
+int kc_addon_find(const char *url) {
+    int found = -1;
+    int i;
+    if (!g_ready || !url || !url[0]) return -1;
+    scePthreadMutexLock(&g_mtx);
+    for (i = 0; i < g_n; i++) if (strcmp(g_addons[i].url, url) == 0) { found = i; break; }
+    scePthreadMutexUnlock(&g_mtx);
+    return found;
+}
+
 int kc_addon_add(const char *manifestUrl) {
     char url[KC_URL_MAX];
     char base[KC_URL_MAX];

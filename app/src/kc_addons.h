@@ -21,6 +21,7 @@ int kc_addon_validated(int idx);    // manifest parsed and cached
 
 // 0 = refresh queued, -1 = not a manifest URL, -2 = duplicate or list full.
 int kc_addon_add(const char *manifestUrl);
+int kc_addon_find(const char *url);
 int kc_addon_remove(int idx);       // 0 ok, -1 invalid index
 int kc_addon_toggle(int idx);       // new enabled state, -1 invalid index
 

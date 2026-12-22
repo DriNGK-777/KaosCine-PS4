@@ -320,7 +320,13 @@ static int g_searchNAddons = 0;
 static int g_searchFailed = 0;
 static char g_searchErr[160];
 static int g_searchKb = 0;
-static int g_addonAdding = 0; /* Task 14 */
+
+static int g_addonSel = 0;      /* 0 = add line, 1..n = addon */
+static int g_addonScroll = 0;
+static int g_addonConfirm = -1;
+static int g_addonAdding = 0;
+static int g_addonPending = -1;
+static char g_addonErr[160];
 
 
 static kc_meta_detail_t g_detail, g_detailTmp;
@@ -509,6 +515,13 @@ static void kc_tab_enter(KcTab tab) {
     if (tab == KC_TAB_SEARCH) {
         g_searchErr[0] = '\0';
         /* keep query/results */
+        return;
+    }
+    if (tab == KC_TAB_ADDONS) {
+        g_addonSel = 0;
+        g_addonScroll = 0;
+        g_addonConfirm = -1;
+        g_addonErr[0] = '\0';
         return;
     }
 }
@@ -867,6 +880,75 @@ static void kc_input_search(uint32_t pressed, uint64_t nowUs, KcAction *act) {
     }
 }
 
+static void kc_input_addons(uint32_t pressed, uint64_t nowUs, KcAction *act) {
+    int n = kc_addon_count();
+    (void)act;
+    if (g_addonConfirm >= 0) {
+        if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+            kc_addon_t snap;
+            const kc_addon_t *a = kc_addon_at(g_addonConfirm);
+            if (a) {
+                snap = *a;
+                kc_addon_remove(g_addonConfirm);
+                kc_toast("Addon removido", nowUs);
+                (void)snap;
+            }
+            g_addonConfirm = -1;
+            if (g_addonSel > n) g_addonSel = n; /* n changed after remove */
+            if (g_addonSel < 0) g_addonSel = 0;
+        } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+            g_addonConfirm = -1;
+        }
+        return;
+    }
+
+    if (pressed & ORBIS_PAD_BUTTON_UP) {
+        if (g_addonSel > 0) g_addonSel--;
+    } else if (pressed & ORBIS_PAD_BUTTON_DOWN) {
+        if (g_addonSel < n) g_addonSel++;
+    } else if (pressed & ORBIS_PAD_BUTTON_LEFT) {
+        g_c.focus = 1; g_c.sideSel = (int)g_c.tab;
+        return;
+    } else if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+        if (g_addonSel == 0) {
+            ime_open("URL do manifest", "https://", KC_URL_MAX - 1);
+            g_addonAdding = 1;
+            g_addonErr[0] = '\0';
+            return;
+        } else {
+            int idx = g_addonSel - 1;
+            if (idx >= 0 && idx < n) g_addonConfirm = idx;
+            return;
+        }
+    } else if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+        int idx = g_addonSel - 1;
+        if (idx >= 0 && idx < n) {
+            kc_addon_t before;
+            const kc_addon_t *a = kc_addon_at(idx);
+            if (a) {
+                before = *a;
+                kc_addon_toggle(idx);
+                kc_toast(before.enabled ? "Addon desativado" : "Addon ativado", nowUs);
+            }
+        }
+        return;
+    } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+        act->kind = KC_ACT_TO_CHOOSE;
+        return;
+    }
+
+    /* keep selection in range */
+    if (g_addonSel > n) g_addonSel = n;
+    if (g_addonSel < 0) g_addonSel = 0;
+    if (g_addonSel <= 0) g_addonScroll = 0;
+    else {
+        int idx = g_addonSel - 1;
+        if (idx < g_addonScroll) g_addonScroll = idx;
+        if (idx >= g_addonScroll + 6) g_addonScroll = idx - 5;
+        if (g_addonScroll < 0) g_addonScroll = 0;
+    }
+}
+
 static void kc_input_tab(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act) {
     (void)held;
     if (g_c.view == KC_VIEW_DETAILS) { kc_input_details(pressed, nowUs, act); return; }
@@ -874,6 +956,7 @@ static void kc_input_tab(uint32_t pressed, uint32_t held, uint64_t nowUs, KcActi
     if (g_c.tab == KC_TAB_LIVE) { kc_input_live(pressed, nowUs, act); return; }
     if (g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES) { kc_input_catalog(pressed, nowUs, act); return; }
     if (g_c.tab == KC_TAB_SEARCH) { kc_input_search(pressed, nowUs, act); return; }
+    if (g_c.tab == KC_TAB_ADDONS) { kc_input_addons(pressed, nowUs, act); return; }
     (void)pressed; (void)nowUs; (void)act;
 }
 
@@ -1038,6 +1121,12 @@ static void draw_hints(Gfx *g) {
         h[n].b = UI_TRIANGLE; h[n++].label = "Digitar";
         h[n].b = UI_SQUARE;   h[n++].label = "Limpar";
         h[n].b = UI_CIRCLE;   h[n++].label = "Voltar";
+    } else if (g_c.tab == KC_TAB_ADDONS) {
+        h[n].b = UI_CROSS;    h[n++].label = (g_addonSel == 0) ? "Adicionar" : "Remover";
+        h[n].b = UI_TRIANGLE; h[n++].label = "Ativar/Desativar";
+        h[n].b = UI_CIRCLE;   h[n++].label = "Voltar";
+        h[n].b = UI_L1;       h[n++].label = "Aba";
+        h[n].b = UI_R1;       h[n++].label = "Aba";
     } else {
         h[n].b = UI_CROSS;      h[n++].label = "Abrir";
         h[n].b = UI_CIRCLE;     h[n++].label = "Voltar";
@@ -1531,43 +1620,154 @@ static void kc_draw_search(Gfx *g, uint64_t nowUs) {
         return;
     }
     if (g_nsearch > 0) {
-        int savedTop = KC_GRID_TOP;
-        /* draw grid lower to leave room for search box */
-        /* temporary shift by drawing manually */
-        {
-            int startRow = g_searchScrollRow;
-            int endRow = startRow + KC_GRID_ROWS;
-            int i;
-            int gridY = 290;
-            (void)savedTop;
-            for (i = 0; i < g_nsearch; i++) {
-                int r = i / KC_GRID_COLS;
-                int c = i % KC_GRID_COLS;
-                int px, py, focused;
-                char line[180];
-                const kc_meta_t *m;
-                if (r < startRow || r >= endRow) continue;
-                m = &g_searchResults[i];
-                px = x + c * (KC_POSTER_W + KC_POSTER_GAP_X);
-                py = gridY + (r - startRow) * (KC_POSTER_H + KC_POSTER_GAP_Y + 34);
-                focused = (g_c.focus == 0 && r == g_searchRow && c == g_searchCol);
-                if (focused) {
-                    gfx_rect(g, px - 4, py - 4, KC_POSTER_W + 8, 4, KC_ACCENT);
-                    gfx_rect(g, px - 4, py + KC_POSTER_H, KC_POSTER_W + 8, 4, KC_ACCENT);
-                    gfx_rect(g, px - 4, py - 4, 4, KC_POSTER_H + 8, KC_ACCENT);
-                    gfx_rect(g, px + KC_POSTER_W, py - 4, 4, KC_POSTER_H + 8, KC_ACCENT);
-                }
-                kc_panel(g, px, py, KC_POSTER_W, KC_POSTER_H, 8, KC_CARD_HI);
-                if (m->poster[0]) {
-                    poster_request(m->poster);
-                    poster_draw(g, px, py, KC_POSTER_W, KC_POSTER_H, m->poster);
-                }
-                snprintf(line, sizeof(line), "%s", m->name[0] ? m->name : m->id);
-                kc_clip(line, (int)sizeof(line), KC_POSTER_W - 8, 2);
-                gfx_text(g, px, py + KC_POSTER_H + 8, line, 2, focused ? KC_TXT : KC_MUT);
+        int startRow = g_searchScrollRow;
+        int endRow = startRow + KC_GRID_ROWS;
+        int i;
+        int gridY = 290;
+        for (i = 0; i < g_nsearch; i++) {
+            int r = i / KC_GRID_COLS;
+            int c = i % KC_GRID_COLS;
+            int px, py, focused;
+            char line[180];
+            const kc_meta_t *m;
+            if (r < startRow || r >= endRow) continue;
+            m = &g_searchResults[i];
+            px = x + c * (KC_POSTER_W + KC_POSTER_GAP_X);
+            py = gridY + (r - startRow) * (KC_POSTER_H + KC_POSTER_GAP_Y + 34);
+            focused = (g_c.focus == 0 && r == g_searchRow && c == g_searchCol);
+            if (focused) {
+                gfx_rect(g, px - 4, py - 4, KC_POSTER_W + 8, 4, KC_ACCENT);
+                gfx_rect(g, px - 4, py + KC_POSTER_H, KC_POSTER_W + 8, 4, KC_ACCENT);
+                gfx_rect(g, px - 4, py - 4, 4, KC_POSTER_H + 8, KC_ACCENT);
+                gfx_rect(g, px + KC_POSTER_W, py - 4, 4, KC_POSTER_H + 8, KC_ACCENT);
             }
+            kc_panel(g, px, py, KC_POSTER_W, KC_POSTER_H, 8, KC_CARD_HI);
+            if (m->poster[0]) {
+                poster_request(m->poster);
+                poster_draw(g, px, py, KC_POSTER_W, KC_POSTER_H, m->poster);
+            }
+            snprintf(line, sizeof(line), "%s", m->name[0] ? m->name : m->id);
+            kc_clip(line, (int)sizeof(line), KC_POSTER_W - 8, 2);
+            gfx_text(g, px, py + KC_POSTER_H + 8, line, 2, focused ? KC_TXT : KC_MUT);
         }
         (void)nowUs;
+    }
+}
+
+static void kc_draw_addons(Gfx *g, uint64_t nowUs) {
+    int x = KC_HEAD_X;
+    int y = 150;
+    int w = 1508;
+    int rowH = 84;
+    int n = kc_addon_count();
+    int i;
+    (void)nowUs;
+
+    /* add line */
+    {
+        int focused = (g_c.focus == 0 && g_addonSel == 0);
+        kc_panel(g, x, y, w, rowH, 16, focused ? KC_CARD_HI : KC_CARD);
+        if (focused) {
+            gfx_rect(g, x, y, 6, rowH, KC_ACCENT);
+            gfx_rect(g, x, y, w, 3, KC_ACCENT);
+            gfx_rect(g, x, y + rowH - 3, w, 3, KC_ACCENT);
+            gfx_rect(g, x + w - 3, y, 3, rowH, KC_ACCENT);
+        } else {
+            gfx_rect(g, x, y, w, 2, KC_LINE);
+            gfx_rect(g, x, y + rowH - 2, w, 2, KC_LINE);
+            gfx_rect(g, x, y, 2, rowH, KC_LINE);
+            gfx_rect(g, x + w - 2, y, 2, rowH, KC_LINE);
+        }
+        gfx_round_a(g, x + 24, y + 24, 36, 36, 18, KC_ACCENT, 255);
+        gfx_text(g, x + 35, y + 28, "+", 3, KC_BG);
+        gfx_text(g, x + 82, y + 28, "Adicionar addon", 3, KC_TXT);
+        gfx_text(g, x + w - 300, y + 34, "X  Informar URL do manifest", 2, KC_MUT);
+    }
+
+    if (g_addonErr[0]) {
+        gfx_text(g, x, 246, g_addonErr, 2, KC_GOLD);
+    }
+
+    if (n <= 0) {
+        kc_panel(g, x, 330, 1100, 220, 16, KC_CARD);
+        gfx_text(g, x + 42, 386, "Nenhum addon instalado", 4, KC_TXT);
+        gfx_text(g, x + 42, 454, "Pressione X em \"Adicionar addon\" e informe a URL do manifest.json", 2, KC_MUT);
+    } else {
+        int listY = 296;
+        int itemH = 104;
+        int gap = 10;
+        int shown = 6;
+        int start = g_addonScroll;
+        if (start < 0) start = 0;
+        if (start > n - 1) start = n - 1;
+        for (i = 0; i < shown && (start + i) < n; i++) {
+            int idx = start + i;
+            int iy = listY + i * (itemH + gap);
+            int focused = (g_c.focus == 0 && g_addonSel == idx + 1);
+            const kc_addon_t *a = kc_addon_at(idx);
+            char host[128]; char ver[96]; char name[160];
+            host[0] = '\0'; ver[0] = '\0'; name[0] = '\0';
+            if (!a) continue;
+            kc_url_host(a->url, host, (int)sizeof(host));
+            if (a->name[0]) snprintf(name, sizeof(name), "%s", a->name);
+            else snprintf(name, sizeof(name), "Addon sem nome");
+            if (a->version[0]) snprintf(ver, sizeof(ver), "v%s", a->version);
+            else snprintf(ver, sizeof(ver), "versao desconhecida");
+
+            kc_panel(g, x, iy, w, itemH, 12, focused ? KC_CARD_HI : KC_CARD);
+            if (focused) {
+                gfx_rect(g, x, iy, 6, itemH, KC_ACCENT);
+                gfx_rect(g, x, iy, w, 3, KC_ACCENT);
+                gfx_rect(g, x, iy + itemH - 3, w, 3, KC_ACCENT);
+                gfx_rect(g, x + w - 3, iy, 3, itemH, KC_ACCENT);
+            } else {
+                gfx_rect(g, x, iy, w, 2, KC_LINE);
+                gfx_rect(g, x, iy + itemH - 2, w, 2, KC_LINE);
+                gfx_rect(g, x, iy, 2, itemH, KC_LINE);
+                gfx_rect(g, x + w - 2, iy, 2, itemH, KC_LINE);
+            }
+
+            kc_clip(name, (int)sizeof(name), 900, 3);
+            gfx_text(g, x + 24, iy + 18, name, 3, a->enabled ? KC_TXT : KC_MUT);
+            gfx_text(g, x + 24, iy + 58, ver, 2, KC_DIM);
+            gfx_text(g, x + 220, iy + 58, host[0] ? host : "host invalido", 2, KC_MUT);
+
+            if (!kc_addon_online(idx)) gfx_text(g, x + w - 330, iy + 42, "Offline", 2, KC_GOLD);
+            gfx_text(g, x + w - 180, iy + 42, a->enabled ? "Ativo" : "Desativado", 2, a->enabled ? KC_GREEN : KC_DIM);
+        }
+
+        if (n > shown) {
+            int barX = x + w + 12;
+            int barY = listY;
+            int barH = shown * (itemH + gap) - gap;
+            int knobH = (barH * shown) / n;
+            int knobY;
+            if (knobH < 28) knobH = 28;
+            knobY = barY + ((barH - knobH) * g_addonScroll) / (n - shown);
+            gfx_rect(g, barX, barY, 4, barH, KC_LINE);
+            gfx_rect(g, barX, knobY, 4, knobH, KC_ACCENT);
+        }
+    }
+
+    if (g_addonConfirm >= 0 && g_addonConfirm < n) {
+        const kc_addon_t *a = kc_addon_at(g_addonConfirm);
+        char nm[160];
+        int bx = 630, by = 390, bw = 660, bh = 230;
+        nm[0] = '\0';
+        if (a && a->name[0]) snprintf(nm, sizeof(nm), "%s", a->name); else snprintf(nm, sizeof(nm), "Addon sem nome");
+        kc_clip(nm, (int)sizeof(nm), bw - 80, 3);
+        gfx_rect_a(g, 0, 0, 1920, 1080, KC_BG, 170);
+        kc_panel(g, bx, by, bw, bh, 16, KC_CARD);
+        gfx_rect(g, bx, by, bw, 3, KC_LINE);
+        gfx_rect(g, bx, by + bh - 3, bw, 3, KC_LINE);
+        gfx_rect(g, bx, by, 3, bh, KC_LINE);
+        gfx_rect(g, bx + bw - 3, by, 3, bh, KC_LINE);
+        gfx_text(g, bx + 40, by + 36, "Remover addon?", 4, KC_TXT);
+        gfx_text(g, bx + 40, by + 104, nm, 3, KC_MUT);
+        {
+            UiHint hh[2]; hh[0].b = UI_CROSS; hh[0].label = "Remover"; hh[1].b = UI_CIRCLE; hh[1].label = "Cancelar";
+            ui_hints(g, bx + 120, by + 172, hh, 2);
+        }
     }
 }
 
@@ -1584,7 +1784,7 @@ static void kc_draw_root(Gfx *g, uint64_t nowUs) {
             kc_draw_search(g, nowUs);
             break;
         case KC_TAB_ADDONS:
-            draw_placeholder(g, "Addons");
+            kc_draw_addons(g, nowUs);
             break;
         default:
             break;
@@ -1637,6 +1837,28 @@ static void kc_trim(char *s) {
 void kc_ui_tick(uint64_t nowUs) {
     kc_reply_t rep;
     poster_tick();
+
+    if (g_addonAdding) {
+        char buf[KC_URL_MAX];
+        int ir = ime_poll(buf, (int)sizeof(buf));
+        if (ir == 1) {
+            g_addonAdding = 0;
+            {
+                int rc = kc_addon_add(buf);
+                if (rc == 0) {
+                    g_addonPending = kc_addon_find(buf);
+                    g_addonErr[0] = '\0';
+                    kc_toast("Adicionando addon...", nowUs);
+                } else if (rc == -2) {
+                    snprintf(g_addonErr, sizeof(g_addonErr), "Addon ja adicionado ou limite de 16 addons atingido");
+                } else {
+                    snprintf(g_addonErr, sizeof(g_addonErr), "URL invalida. Use http(s)://host/caminho/manifest.json");
+                }
+            }
+        } else if (ir == -1) {
+            g_addonAdding = 0;
+        }
+    }
 
     if (g_searchKb && !g_addonAdding) {
         char buf[256];
@@ -1746,6 +1968,21 @@ void kc_ui_tick(uint64_t nowUs) {
                 }
             }
             if (rep.body) free(rep.body);
+        } else if (rep.kind == KC_REQ_MANIFEST) {
+            if (rep.addonIdx == g_addonPending) {
+                g_addonPending = -1;
+                {
+                    const kc_addon_t *a = kc_addon_at(rep.addonIdx);
+                    if (rep.ok) {
+                        char msg[160];
+                        snprintf(msg, sizeof(msg), "Addon \"%s\" adicionado", (a && a->name[0]) ? a->name : "sem nome");
+                        kc_toast(msg, nowUs);
+                    } else {
+                        kc_toast("Falha ao carregar o manifest (URL ou rede)", nowUs);
+                    }
+                }
+            }
+            if (rep.body) free(rep.body);
         } else {
             if (rep.body) free(rep.body);
         }
@@ -1770,6 +2007,11 @@ void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act)
     if (g_c.confirmExit) {
         if (pressed & ORBIS_PAD_BUTTON_CROSS) { act->kind = KC_ACT_EXIT; return; }
         if (pressed & ORBIS_PAD_BUTTON_CIRCLE) { g_c.confirmExit = 0; return; }
+        return;
+    }
+
+    if (g_c.tab == KC_TAB_ADDONS && g_addonConfirm >= 0) {
+        kc_input_addons(pressed, nowUs, act);
         return;
     }
 
@@ -1809,7 +2051,7 @@ void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act)
     /* content focus */
     if ((pressed & ORBIS_PAD_BUTTON_L1) || (pressed & ORBIS_PAD_BUTTON_R1)) {
         /* Task 12: let series detail/streams own L1/R1 when needed */
-        if (g_c.view == KC_VIEW_ROOT) {
+        if (g_c.view == KC_VIEW_ROOT && !(g_c.tab == KC_TAB_ADDONS && g_addonConfirm >= 0)) {
             int dir = (pressed & ORBIS_PAD_BUTTON_R1) ? 1 : -1;
             g_c.tab = (KcTab)((g_c.tab + KC_TAB_COUNT + dir) % KC_TAB_COUNT);
             g_c.sideSel = (int)g_c.tab;
