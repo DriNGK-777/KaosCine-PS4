@@ -1647,7 +1647,7 @@ void kc_ui_tick(uint64_t nowUs) {
             kc_trim(g_searchQuery);
             if (!g_searchQuery[0]) {
                 g_nsearch = 0;
-                g_searchErr[0] = ' ';
+                g_searchErr[0] = '\0';
                 snprintf(g_searchErr, sizeof(g_searchErr), "Digite um titulo para buscar");
             } else {
                 kc_search_run();
