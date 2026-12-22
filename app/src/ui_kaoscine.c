@@ -549,9 +549,9 @@ static void kc_input_live(uint32_t pressed, uint64_t nowUs, KcAction *act) {
     }
 }
 
-static void kc_ui_open_details(const kc_meta_t *m) {
+static void kc_ui_open_details(const kc_meta_t *m, uint64_t nowUs) {
     (void)m;
-    kc_toast("Detalhes em breve", 0);
+    kc_toast("Detalhes em breve", nowUs);
 }
 
 static void kc_input_catalog(uint32_t pressed, uint64_t nowUs, KcAction *act) {
@@ -611,7 +611,7 @@ static void kc_input_catalog(uint32_t pressed, uint64_t nowUs, KcAction *act) {
     }
     if (pressed & ORBIS_PAD_BUTTON_CROSS) {
         int idx = g_c.row * KC_GRID_COLS + g_c.col;
-        if (idx >= 0 && idx < g_c.nmetas) kc_ui_open_details(&g_c.metas[idx]);
+        if (idx >= 0 && idx < g_c.nmetas) kc_ui_open_details(&g_c.metas[idx], nowUs);
         return;
     }
 }
