@@ -444,6 +444,8 @@ typedef struct {
     int count;
     uint32_t prev[8];
     uint32_t down[8];
+    uint8_t lx[8];
+    uint8_t ly[8];
     int readRc[8];
     int connected[8];
     int infoRc[8];
@@ -523,6 +525,8 @@ static uint32_t pad_poll(PadState *p) {
             p->deviceClass[i] = info.deviceClass;
         }
         p->extChanged[i] = memcmp(p->prevExt[i], d.ext, sizeof(d.ext)) != 0;
+        p->lx[i] = d.leftStick.x;
+        p->ly[i] = d.leftStick.y;
         memcpy(p->prevExt[i], d.ext, sizeof(d.ext));
         memcpy(p->ext[i], d.ext, sizeof(d.ext));
         p->extRc[i] = 0;
