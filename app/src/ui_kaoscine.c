@@ -1524,6 +1524,7 @@ void kc_ui_input(uint32_t pressed, uint32_t held, uint64_t nowUs, KcAction *act)
     act->kind = KC_ACT_NONE;
     act->url[0] = '\0';
     act->chan = -1;
+    act->title[0] = '\0';
 
     if (ime_active()) {
         ime_input(pressed, held, nowUs);
