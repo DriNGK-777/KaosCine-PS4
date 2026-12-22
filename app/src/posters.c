@@ -45,7 +45,7 @@ static int      g_dn;
 static uint64_t g_busyKey;
 static int      g_up;
 
-/* Minimal FreeBSD dirent for sceKernelGetdents. */
+/* Minimal FreeBSD dirent/stat for sceKernelGetdents/sceKernelStat. */
 typedef struct {
     uint32_t d_fileno;
     uint16_t d_reclen;
@@ -54,7 +54,31 @@ typedef struct {
     char     d_name[256];
 } KcDirent;
 
+typedef struct { int64_t tv_sec; int64_t tv_nsec; } KcTimespec;
+typedef struct {
+    uint32_t st_dev;
+    uint32_t st_ino;
+    uint16_t st_mode;
+    uint16_t st_nlink;
+    uint32_t st_uid;
+    uint32_t st_gid;
+    uint32_t st_rdev;
+    KcTimespec st_atim;
+    KcTimespec st_mtim;
+    KcTimespec st_ctim;
+    int64_t  st_size;
+    int64_t  st_blocks;
+    uint32_t st_blksize;
+    uint32_t st_flags;
+    uint32_t st_gen;
+    int32_t  st_lspare;
+    KcTimespec st_birthtim;
+    unsigned int :(8 / 2) * (16 - (int)sizeof(KcTimespec));
+    unsigned int :(8 / 2) * (16 - (int)sizeof(KcTimespec));
+} KcStat;
+
 int sceKernelGetdents(int fd, char *buf, int count);
+int sceKernelStat(const char *path, KcStat *sb);
 
 static uint64_t key_of(const char *url) {
     uint64_t k = kc_fnv64(url);
@@ -165,10 +189,17 @@ static void prune_cache(void) {
                 if (de->d_reclen == 0 || de->d_reclen > (uint16_t)(nread - off)) { off = nread; break; }
                 if (de->d_name[0] && strcmp(de->d_name, ".") != 0 && strcmp(de->d_name, "..") != 0 &&
                     ends_with_img(de->d_name) && count < cap) {
-                    snprintf(names[count], sizeof(names[count]), "%s", de->d_name);
-                    mtimes[count] = (uint64_t)count; /* scan-order age proxy */
-                    used[count] = 0;
-                    count++;
+                    KcStat st;
+                    char path[192];
+                    snprintf(path, sizeof(path), "%s/%s", KC_CACHE_DIR, de->d_name);
+                    memset(&st, 0, sizeof(st));
+                    if (sceKernelStat(path, &st) == 0) {
+                        snprintf(names[count], sizeof(names[count]), "%s", de->d_name);
+                        mtimes[count] = (uint64_t)st.st_mtim.tv_sec;
+                        used[count] = 0;
+                        (void)st.st_size;
+                        count++;
+                    }
                 }
                 off += de->d_reclen;
             }
@@ -186,7 +217,7 @@ static void prune_cache(void) {
             sceKernelUnlink(path);
         }
         free(names); free(mtimes); free(used);
-        if (nv < (count - POSTER_FILES_MAX)) return;
+        /* loop to re-scan until <= limit or nothing deleted */
     }
 }
 
@@ -197,7 +228,7 @@ static void *poster_worker(void *arg) {
         int have = 0;
         scePthreadMutexLock(&g_mtx);
         if (g_qn > 0 && g_dn < POSTER_DONE) {
-            r = g_q[--g_qn];
+            r = g_q[--g_qn]; /* newest first */
             g_busyKey = r.key;
             have = 1;
         }
