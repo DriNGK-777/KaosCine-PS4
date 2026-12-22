@@ -51,3 +51,7 @@ tests/host/*.dSYM
 .ps4cast-ip
 tests/device/fixtures/
 stalls.log
+
+# private build addon seed (only tracked in the private mirror repo)
+app/src/kc_private_addons.h
+

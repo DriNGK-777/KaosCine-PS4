@@ -15,6 +15,17 @@
 #include <string.h>
 #include <orbis/libkernel.h>
 
+/* Private builds drop kc_private_addons.h into app/src/ (gitignored here).
+ * Format: #define KC_PRIVATE_ADDONS { "https://.../manifest.json", NULL } */
+#if defined(__has_include)
+#  if __has_include("kc_private_addons.h")
+#    include "kc_private_addons.h"
+#  endif
+#endif
+#ifndef KC_PRIVATE_ADDONS
+#define KC_PRIVATE_ADDONS { NULL }
+#endif
+
 #define KC_BATCH_MAX     16                     // items in one request batch
 #define KC_REPLY_MAX     32                     // queued worker results
 #define KC_ADDONS_BYTES  (64 * 1024)            // addons.json is tiny
@@ -289,6 +300,31 @@ void kc_addons_init(void) {
     // ---- Task 15 seed point ----
     // Private addon seeding goes here: the mutex exists (use the *_locked
     // helpers) and the refresh batch below has not been queued yet.
+    {
+        static const char *const priv[] = KC_PRIVATE_ADDONS;
+        int changed = 0;
+        int k;
+        for (k = 0; priv[k]; k++) {
+            char base[KC_URL_MAX];
+            kc_addon_t *a;
+            if (kc_manifest_base(priv[k], base, (int)sizeof(base)) != 0) continue;
+            /* never overwrite enabled/removal choice of existing entry */
+            {
+                int found = -1;
+                int i;
+                for (i = 0; i < g_n; i++) if (strcmp(g_addons[i].url, priv[k]) == 0) { found = i; break; }
+                if (found >= 0) continue;
+            }
+            if (g_n >= KC_MAX_ADDONS) break;
+            a = &g_addons[g_n++];
+            memset(a, 0, sizeof(*a));
+            snprintf(a->url, sizeof(a->url), "%s", priv[k]);
+            snprintf(a->base, sizeof(a->base), "%s", base);
+            a->enabled = 1;
+            changed = 1;
+        }
+        if (changed) save_addons_locked();
+    }
 
     for (int i = 0; i < g_n && cnt < KC_BATCH_MAX; i++) {
         KcItem *it;

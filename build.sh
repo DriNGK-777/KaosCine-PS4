@@ -68,11 +68,15 @@ if ! make "$@"; then
     fi
 fi
 
-OUT="KaosCine_PS4_13.52.pkg"
-PKG="$(ls "$HERE/app/"*.pkg 2>/dev/null | head -1)"
-if [ -n "$PKG" ] && [ -f "$PKG" ]; then
+PKG="IV0000-KAOS00001_00-KAOSCINE00000001.pkg"
+OUT="${KC_PKG_NAME:-KaosCine_PS4_13.52.pkg}"
+if [ -z "${KC_PKG_NAME:-}" ] && [ -f "$HERE/app/src/kc_private_addons.h" ]; then
+    OUT="KaosCine_PS4_13.52_private.pkg"
+fi
+PKG_BUILT="$(ls "$HERE/app/"*.pkg 2>/dev/null | head -1)"
+if [ -n "$PKG_BUILT" ] && [ -f "$PKG_BUILT" ]; then
     mkdir -p "$HERE/dist"
-    cp "$PKG" "$HERE/dist/$OUT"
+    cp "$PKG_BUILT" "$HERE/dist/$OUT"
     echo
     echo "Built: dist/$OUT ($(du -h "$HERE/dist/$OUT" | cut -f1))"
 fi
