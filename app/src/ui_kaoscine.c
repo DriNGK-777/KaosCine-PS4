@@ -832,6 +832,8 @@ static void kc_input_streams(uint32_t pressed, uint64_t nowUs, KcAction *act) {
     if (g_streamScroll < 0) g_streamScroll = 0;
 }
 
+static int kc_grid_nav(uint32_t pressed, int count, int *col, int *row, int *scrollRow);
+
 static void kc_input_search(uint32_t pressed, uint64_t nowUs, KcAction *act) {
     (void)act;
     if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
@@ -1626,14 +1628,10 @@ static void kc_trim(char *s) {
     char *p, *e;
     if (!s) return;
     p = s;
-    while (*p == ' ' || *p == '	' || *p == '
-' || *p == '
-') p++;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
     if (p != s) memmove(s, p, strlen(p) + 1);
     e = s + strlen(s);
-    while (e > s && (e[-1] == ' ' || e[-1] == '	' || e[-1] == '
-' || e[-1] == '
-')) { e--; *e = ' '; }
+    while (e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\n' || e[-1] == '\r')) { e--; *e = '\0'; }
 }
 
 void kc_ui_tick(uint64_t nowUs) {
