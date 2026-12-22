@@ -520,7 +520,7 @@ int kc_request_meta(int addonIdx, const char *type, const char *id) {
 
 int kc_request_streams(const char *type, const char *id, const int *addonIdxs, int n) {
     KcItem items[KC_BATCH_MAX];
-    int cnt = 0, id = 0;
+    int cnt = 0, batchId = 0;
 
     if (!g_ready || !type || !type[0] || !id || !id[0] || !addonIdxs || n <= 0) return 0;
     scePthreadMutexLock(&g_mtx);
@@ -541,9 +541,9 @@ int kc_request_streams(const char *type, const char *id, const int *addonIdxs, i
         snprintf(it->type, sizeof(it->type), "%s", type);
         cnt++;
     }
-    if (cnt > 0) id = enqueue_locked(items, cnt);
+    if (cnt > 0) batchId = enqueue_locked(items, cnt);
     scePthreadMutexUnlock(&g_mtx);
-    return id;
+    return batchId;
 }
 
 int kc_poll_reply(kc_reply_t *out) {
