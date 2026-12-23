@@ -352,7 +352,6 @@ static int g_detailLoading, g_detailBatch;
 static char g_detailErr[160];
 static int g_seasons[64], g_nseasons, g_season;
 static int g_epSel, g_epScroll;
-static int g_manualSeason = 1, g_manualEpisode = 1;
 static kc_stream_t g_streams[KC_MAX_STREAMS], g_streamTmp[KC_MAX_STREAMS];
 static int g_nstreams, g_streamSel, g_streamScroll, g_streamLoading, g_streamBatch;
 static int g_streamIgnored, g_streamFailed, g_streamNAddons;
@@ -728,7 +727,9 @@ static void kc_open_streams(const char *id, const char *label, uint64_t nowUs) {
 
 static void kc_ui_open_details(const kc_meta_t *m, uint64_t nowUs) {
     int idxs[KC_MAX_ADDONS];
-    int n = 0;
+    int seen[KC_MAX_ADDONS];
+    int n = 0, i;
+    int preferred = -1;
     (void)nowUs;
     memset(&g_detail, 0, sizeof(g_detail));
     g_detail.meta = *m;
@@ -737,17 +738,45 @@ static void kc_ui_open_details(const kc_meta_t *m, uint64_t nowUs) {
     g_detailBatch = 0;
     g_detailErr[0] = '\0';
     g_nseasons = 0; g_season = 0; g_epSel = 0; g_epScroll = 0;
-    g_manualSeason = 1; g_manualEpisode = 1;
-    n = kc_addons_meta_capable(m->type, m->id, idxs, KC_MAX_ADDONS);
-    if (n <= 0) {
-        /* fallback: try first addon that declares meta (no idPrefix filter) */
-        int ai = kc_addon_for_resource("meta", m->type, m->id);
-        if (ai >= 0) { idxs[0] = ai; n = 1; }
+    for (i = 0; i < KC_MAX_ADDONS; i++) seen[i] = 0;
+
+    /* Prefer the addon that produced this catalog item. */
+    if ((g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES || g_c.tab == KC_TAB_LIVE) &&
+        g_c.nrefs > 0 && g_c.refSel >= 0 && g_c.refSel < g_c.nrefs) {
+        preferred = g_c.refs[g_c.refSel].addonIdx;
     }
+
+    if (preferred >= 0) { idxs[n++] = preferred; seen[preferred] = 1; }
+
+    /* Addons that declare meta for this type+id (idPrefix aware). */
+    {
+        int tmp[KC_MAX_ADDONS];
+        int tn = kc_addons_meta_capable(m->type, m->id, tmp, KC_MAX_ADDONS);
+        for (i = 0; i < tn && n < KC_MAX_ADDONS; i++) {
+            int ai = tmp[i];
+            if (ai < 0 || ai >= KC_MAX_ADDONS || seen[ai]) continue;
+            idxs[n++] = ai; seen[ai] = 1;
+        }
+    }
+    /* Fallback: first addon that declares meta (legacy). */
+    if (n == 0) {
+        int ai = kc_addon_for_resource("meta", m->type, m->id);
+        if (ai >= 0 && !seen[ai]) { idxs[n++] = ai; seen[ai] = 1; }
+    }
+    /* Last fallback: any addon that declares meta for type, even if idPrefix didn't match. */
+    if (n == 0) {
+        for (i = 0; i < kc_addon_count() && n < KC_MAX_ADDONS; i++) {
+            const kc_manifest_t *man = kc_addon_manifest(i);
+            const kc_addon_t *ad = kc_addon_at(i);
+            if (!ad || !ad->enabled || !man) continue;
+            if (kc_manifest_has(man, "meta", m->type, "")) { idxs[n++] = i; seen[i] = 1; }
+        }
+    }
+
     if (n > 0) {
         g_detailBatch = kc_request_meta_multi(m->type, m->id, idxs, n);
         g_detailLoading = (g_detailBatch > 0);
-        trace_mark("kc meta req id=%s type=%s addons=%d batch=%d", m->id, m->type, n, g_detailBatch);
+        trace_mark("kc meta req id=%s type=%s addons=%d batch=%d pref=%d", m->id, m->type, n, g_detailBatch, preferred);
     } else {
         snprintf(g_detailErr, sizeof(g_detailErr), "Nenhum addon com meta para este titulo");
         trace_mark("kc meta no addon id=%s type=%s", m->id, m->type);
@@ -842,18 +871,15 @@ static void kc_input_details(uint32_t pressed, uint64_t nowUs, KcAction *act) {
         return;
     }
     if (g_nseasons <= 0) {
-        /* Manual fallback when addon meta has no episode list (videos=0). */
-        if (pressed & ORBIS_PAD_BUTTON_L1) { if (g_manualSeason > 1) g_manualSeason--; return; }
-        if (pressed & ORBIS_PAD_BUTTON_R1) { g_manualSeason++; return; }
-        if (pressed & ORBIS_PAD_BUTTON_UP) { if (g_manualEpisode > 1) g_manualEpisode--; return; }
-        if (pressed & ORBIS_PAD_BUTTON_DOWN) { g_manualEpisode++; return; }
+        /* No episode list from addon meta. Don't guess seasons/episodes. */
+        if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+            /* reload meta */
+            kc_ui_open_details(&g_detail.meta, nowUs);
+            return;
+        }
         if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-            char id[KC_ID_MAX];
-            char label[220];
-            const char *vid = g_detail.meta.id;
-            if (kc_episode_id(g_detail.meta.id, g_manualSeason, g_manualEpisode, id, (int)sizeof(id)) == 0) vid = id;
-            snprintf(label, sizeof(label), "%s  T%dE%d", g_detail.meta.name[0] ? g_detail.meta.name : g_detail.meta.id, g_manualSeason, g_manualEpisode);
-            kc_open_streams(vid, label, nowUs);
+            /* fallback: request streams for series title/id */
+            kc_open_streams(g_detail.meta.id, g_detail.meta.name[0] ? g_detail.meta.name : g_detail.meta.id, nowUs);
         }
         return;
     }
@@ -1706,8 +1732,16 @@ static void kc_draw_details(Gfx *g, uint64_t nowUs) {
     if (strcmp(type, "series") == 0 && g_nseasons > 0) {
         int i;
         int sx = rightX;
-        gfx_text(g, rightX, y + 320, "Temporadas", 2, KC_MUT);
-        for (i = 0; i < g_nseasons && i < 10; i++) {
+        int maxShow = 10;
+        int startS = 0;
+        char seasonHdr[96];
+        if (g_season >= maxShow) startS = g_season - (maxShow - 1);
+        if (startS < 0) startS = 0;
+        if (startS > g_nseasons - maxShow) startS = g_nseasons - maxShow;
+        if (startS < 0) startS = 0;
+        snprintf(seasonHdr, sizeof(seasonHdr), "Temporadas disponiveis (%d)", g_nseasons);
+        gfx_text(g, rightX, y + 320, seasonHdr, 2, KC_MUT);
+        for (i = startS; i < g_nseasons && i < startS + maxShow; i++) {
             char lab[24]; int cw;
             snprintf(lab, sizeof(lab), "T%d", g_seasons[i]);
             cw = gfx_text_w(lab, 2) + 28;
@@ -1722,8 +1756,9 @@ static void kc_draw_details(Gfx *g, uint64_t nowUs) {
             int start = g_epScroll;
             int rowH = 56;
             int ly = y + 410;
-            char hint[220];
-            snprintf(hint, sizeof(hint), "L1/R1 temporada  |  Cima/Baixo episodio  |  X abrir fontes  (videos=%d)", g_detail.nvideos);
+            char hint[260];
+            int curSeason = (g_season >= 0 && g_season < g_nseasons) ? g_seasons[g_season] : 1;
+            snprintf(hint, sizeof(hint), "Temporada %d/%d  |  L1/R1 troca  |  Cima/Baixo episodio  |  X abrir fontes", curSeason, g_nseasons);
             gfx_text(g, rightX, y + 392, hint, 2, KC_MUT);
             if (n <= 0) {
                 gfx_text(g, rightX, ly, "Nenhum episodio nesta temporada", 2, KC_MUT);
@@ -1741,19 +1776,21 @@ static void kc_draw_details(Gfx *g, uint64_t nowUs) {
                 kc_clip(name, (int)sizeof(name), rightW - 140, 2);
                 gfx_text(g, rightX + 120, ry + 14, name, 2, focused ? KC_TXT : KC_MUT);
             }
+            if (n > shown) {
+                char more[64];
+                snprintf(more, sizeof(more), "%d/%d", g_epSel + 1, n);
+                gfx_text(g, rightX + rightW - 70, y + 392, more, 2, KC_MUT);
+            }
         }
     } else {
         kc_panel(g, rightX, y + 360, 220, 54, 10, KC_ACCENT);
         gfx_text(g, rightX + 28, y + 376, "X  Assistir", 3, KC_TXT);
         if (strcmp(type, "series") == 0) {
-            char msg[280];
-            char hint[280];
-            snprintf(msg, sizeof(msg), "Sem lista de episodios do addon (videos=%d). Selecao manual:", g_detail.nvideos);
+            char msg[320];
+            snprintf(msg, sizeof(msg), "Este addon nao enviou lista de temporadas/episodios (videos=%d).", g_detail.nvideos);
             gfx_text(g, rightX, y + 430, msg, 2, KC_MUT);
-            snprintf(hint, sizeof(hint), "Temporada %d   Episodio %d", g_manualSeason, g_manualEpisode);
-            kc_panel(g, rightX, y + 462, 420, 54, 10, KC_CARD_HI);
-            gfx_text(g, rightX + 18, y + 478, hint, 3, KC_TXT);
-            gfx_text(g, rightX, y + 530, "L1/R1 temporada  |  Cima/Baixo episodio  |  X abrir fontes", 2, KC_MUT);
+            gfx_text(g, rightX, y + 460, "Nao vou inventar temporadas. Use um addon que forneca meta com episodios.", 2, KC_MUT);
+            gfx_text(g, rightX, y + 500, "Triangulo: recarregar detalhes   |   X: tentar abrir streams do titulo", 2, KC_ACCENT2);
         }
     }
 }

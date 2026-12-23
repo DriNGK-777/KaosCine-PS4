@@ -600,7 +600,10 @@ int kc_request_meta_multi(const char *type, const char *id, const int *addonIdxs
         int plen;
         KcItem *it;
         if (!addon_ready_locked(idx)) continue;
-        if (!kc_manifest_has(&g_man[idx], "meta", type, id)) continue;
+        if (!kc_manifest_has(&g_man[idx], "meta", type, id)) {
+            /* Some manifests declare meta for type but idPrefix doesn't match; still try. */
+            if (!kc_manifest_has(&g_man[idx], "meta", type, "")) continue;
+        }
         plen = snprintf(path, sizeof(path), "meta/%s/%s.json", type, id);
         if (plen <= 0 || (size_t)plen >= sizeof(path)) continue;
         it = &items[cnt];

@@ -1162,6 +1162,35 @@ int main(void) {
         // Touchpad toggles the lightweight stream-stats overlay.
         if (pressed & ORBIS_PAD_BUTTON_TOUCH_PAD) statsOn = !statsOn;
 
+        // Playback error card: X retries, O dismisses. Must run BEFORE mode UI.
+        if (!player_started() && player_error_message()[0] && pressed) {
+            if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+                char again[2600]; again[0] = '\0';
+                if (appMode == MODE_CINEMA) {
+                    if (playbackOrigin == PLAYBACK_IPTV) {
+                        httpd_chan_get(httpd_chan_current(), NULL, 0, again, (int)sizeof(again));
+                    } else {
+                        snprintf(again, sizeof(again), "%s", cinemaSpec);
+                    }
+                } else {
+                    const char *p = httpd_last_push();
+                    if (p) snprintf(again, sizeof(again), "%s", p);
+                }
+                player_clear_error();
+                if (again[0]) {
+                    player_play_async(again);
+                    everDrew = 0; reconnecting = 0; reconnects = 0;
+                    hudUntil = now + 5000000ULL;
+                }
+                pressed = 0;
+            } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+                player_clear_error();
+                pressed = 0;
+            } else {
+                pressed = 0;
+            }
+        }
+
         if (appMode == MODE_CHOOSE && !player_started()) {
             int c = kc_choose_input(pressed); pressed = 0;
             if (c == KC_CHOOSE_CINEMA) { appMode = MODE_CINEMA; kc_ui_enter(); }
@@ -1228,31 +1257,6 @@ int main(void) {
         if (g_menuOpen) { options_menu_input(pressed, &statsOn); pressed = 0; }
         else if (player_started() && (pressed & ORBIS_PAD_BUTTON_OPTIONS)) {
             g_menuOpen = 1; g_menuSel = 0; pressed &= ~ORBIS_PAD_BUTTON_OPTIONS;
-        }
-        // Playback error card: X retries the same source, O dismisses.
-        if (!player_started() && player_error_message()[0] && pressed) {
-            if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-                char again[2600]; again[0] = '\0';
-                if (appMode == MODE_CINEMA) {
-                    if (playbackOrigin == PLAYBACK_IPTV) {
-                        httpd_chan_get(httpd_chan_current(), NULL, 0, again, (int)sizeof(again));
-                    } else {
-                        snprintf(again, sizeof(again), "%s", cinemaSpec);
-                    }
-                } else {
-                    const char *p = httpd_last_push();
-                    if (p) snprintf(again, sizeof(again), "%s", p);
-                }
-                player_clear_error();
-                if (again[0]) {
-                    player_play_async(again);
-                    everDrew = 0; reconnecting = 0; reconnects = 0;
-                    hudUntil = now + 5000000ULL;
-                }
-                pressed = 0;
-            } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
-                player_clear_error(); pressed = 0;
-            }
         }
 
         // Sample download throughput (~2.5 Hz) and presented-frame rate (1 Hz).
@@ -1819,3 +1823,6 @@ int main(void) {
 #endif
     return 0;
 }
+
+
+

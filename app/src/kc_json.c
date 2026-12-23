@@ -276,12 +276,14 @@ int kc_manifest_has(const kc_manifest_t *m, const char *resource, const char *ty
     if (strcmp(resource, "catalog") == 0) return 1;
 
     if (r->nidPrefixes > 0) {
+        if (!id[0]) return 1; /* unknown id: resource/type match is enough */
         for (i = 0; i < r->nidPrefixes && i < KC_MAX_IDPREFIX; i++) {
             if (prefix_match(r->idPrefixes[i], id)) return 1;
         }
         return 0;
     }
     if (m->nidPrefixes > 0) {
+        if (!id[0]) return 1;
         for (i = 0; i < m->nidPrefixes && i < KC_MAX_IDPREFIX; i++) {
             if (prefix_match(m->idPrefixes[i], id)) return 1;
         }
