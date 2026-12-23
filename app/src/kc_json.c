@@ -434,9 +434,49 @@ int kc_meta_parse(const char *json, int len, kc_meta_detail_t *out)
             }
             copy_str(v->thumbnail, (int)sizeof v->thumbnail, obj_get(it, "thumbnail"));
             if (!v->thumbnail[0]) copy_str(v->thumbnail, (int)sizeof v->thumbnail, obj_get(it, "poster"));
-            /* keep entry if it has any useful identity */
-            if (v->id[0] || v->season != 0 || v->episode != 0 || v->title[0])
+            /* keep entry if it has useful identity */
+            if (v->id[0] || v->title[0] || v->thumbnail[0])
                 out->nvideos++;
+        }
+    }
+
+    /* Fallback: nested seasons[] -> episodes[] */
+    if (out->nvideos == 0) {
+        const cJSON *seasons = obj_get(meta, "seasons");
+        if (!cJSON_IsArray(seasons)) seasons = obj_get(root, "seasons");
+        if (cJSON_IsArray(seasons)) {
+            cJSON_ArrayForEach(it, seasons) {
+                const cJSON *eps, *ep;
+                int sNum = 0;
+                const cJSON *sv = obj_get(it, "season");
+                if (!sv) sv = obj_get(it, "number");
+                if (cJSON_IsNumber(sv)) sNum = (int)sv->valuedouble;
+                else if (cJSON_IsString(sv) && sv->valuestring) sNum = atoi(sv->valuestring);
+                eps = obj_get(it, "episodes");
+                if (!cJSON_IsArray(eps)) eps = obj_get(it, "videos");
+                if (!cJSON_IsArray(eps)) continue;
+                cJSON_ArrayForEach(ep, eps) {
+                    const cJSON *id, *episode, *name;
+                    kc_video_t *v;
+                    if (out->nvideos >= KC_MAX_VIDEOS) break;
+                    if (!cJSON_IsObject(ep)) continue;
+                    v = &out->videos[out->nvideos];
+                    memset(v, 0, sizeof *v);
+                    id = obj_get(ep, "id");
+                    if (is_nonempty_str(id)) copy_str(v->id, (int)sizeof v->id, id);
+                    v->season = sNum;
+                    episode = obj_get(ep, "episode");
+                    if (!episode) episode = obj_get(ep, "number");
+                    if (!episode) episode = obj_get(ep, "episodeNumber");
+                    if (cJSON_IsNumber(episode)) v->episode = (int)episode->valuedouble;
+                    else if (cJSON_IsString(episode) && episode->valuestring) v->episode = atoi(episode->valuestring);
+                    copy_str(v->title, (int)sizeof v->title, obj_get(ep, "title"));
+                    if (!v->title[0]) { name = obj_get(ep, "name"); if (is_nonempty_str(name)) copy_str(v->title, (int)sizeof v->title, name); }
+                    copy_str(v->thumbnail, (int)sizeof v->thumbnail, obj_get(ep, "thumbnail"));
+                    if (!v->thumbnail[0]) copy_str(v->thumbnail, (int)sizeof v->thumbnail, obj_get(ep, "poster"));
+                    if (v->id[0] || v->title[0] || v->thumbnail[0]) out->nvideos++;
+                }
+            }
         }
     }
 
