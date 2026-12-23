@@ -85,12 +85,12 @@ typedef struct {
     int          okStatus;          // status of the successful response (200/206)
     int          okNative;          // ...and it came from the SceHttp fallback
     char         host[256];
-    char         path[1024];
+    char         path[4096];
     uint16_t     port;
     uint32_t     addr;
     int          tlsmode;
     int          uaMode;            // 401/403 fallback: cycle UA when addon gave none
-    char         redirect[1400];    // Location resolution scratch, off the small prefetch-thread stacks
+    char         redirect[4096];    // Location resolution scratch, off the small prefetch-thread stacks
     // HTTP keep-alive: live HLS hits the same CDN host for every segment, so reusing
     // the TLS connection (no per-segment handshake) is the difference between fetch
     // at ~realtime (can't build a buffer) and ~2.5x realtime (buffer fills, smooth).
@@ -181,8 +181,12 @@ static int parse_url(AsegCh *c, const char *url) {
     if (colon) { *colon = '\0'; int p = atoi(colon + 1); if (p > 0) c->port = (uint16_t)p; }
     strncpy(c->host, hostport, sizeof(c->host) - 1); c->host[sizeof(c->host) - 1] = '\0';
 
-    if (slash) { strncpy(c->path, slash, sizeof(c->path) - 1); c->path[sizeof(c->path) - 1] = '\0'; }
-    else strcpy(c->path, "/");
+    if (slash) {
+        size_t plen = strlen(slash);
+        strncpy(c->path, slash, sizeof(c->path) - 1); c->path[sizeof(c->path) - 1] = '\0';
+        if (plen >= sizeof(c->path))
+            trace_mark("aseg trunc path host=%s len=%u cap=%u", c->host, (unsigned)plen, (unsigned)sizeof(c->path));
+    } else strcpy(c->path, "/");
     return 0;
 }
 
@@ -467,7 +471,8 @@ static int do_request(AsegCh *c, int reuse, int *status, char *loc, int loccap,
         }
     }
 
-    char req[1600];
+    char *req = (char *)malloc(6144);
+    if (!req) { conn_close(c); diag_stage(c, "req"); return -3; }
     // ASEG_CH_UI is not part of the stream: never send the stream's Referer/
     // Cookie/UA to an unrelated list host -- the default User-Agent only.
     const char *xh = opt_headers(c, c->host);
@@ -490,7 +495,7 @@ static int do_request(AsegCh *c, int reuse, int *status, char *loc, int loccap,
     if (c->rangeLen > 0)
         snprintf(range, sizeof(range), "Range: bytes=%lld-%lld\r\n",
                  (long long)c->rangeOff, (long long)(c->rangeOff + c->rangeLen - 1));
-    int n = snprintf(req, sizeof(req),
+    int n = snprintf(req, 6144,
         "GET %s HTTP/1.1\r\n"
         "Host: %s\r\n"
         "%s"
@@ -501,13 +506,14 @@ static int do_request(AsegCh *c, int reuse, int *status, char *loc, int loccap,
         "\r\n",
         c->path, c->host, xh,
         ua, range);
-    if (n <= 0 || n >= (int)sizeof(req)) { conn_close(c); diag_stage(c, "req"); return -3; }
+    if (n <= 0 || n >= 6144) { free(req); conn_close(c); diag_stage(c, "req"); return -3; }
     // Re-arm every request: a kept-alive TLS context outlives the fetch that
     // created it, so a deadline set at handshake time would already be in the
     // past on the next fetch and fail every read instantly.
     if (c->tls) tls_set_read_deadline(c->tls, c->t0 + c->budgetUs);
     watchdog_note("aseg/req-send");
-    if (conn_write(c, (const uint8_t *)req, n) != 0) { conn_close(c); diag_stage(c, "req"); return -3; }
+    if (conn_write(c, (const uint8_t *)req, n) != 0) { free(req); conn_close(c); diag_stage(c, "req"); return -3; }
+    free(req); req = NULL;
     watchdog_note("aseg/hdr-read");
 
     char hdr[4096];
@@ -843,20 +849,25 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
         if (!c->abort) native_pin(NULL);
     }
 
-    char cur[1400];
-    strncpy(cur, url, sizeof(cur) - 1); cur[sizeof(cur) - 1] = '\0';
+    char *cur = (char *)malloc(4096);
+    char *locbuf = (char *)malloc(4096);
+    if (!cur || !locbuf) { free(cur); free(locbuf); *outBuf = NULL; *outLen = 0; return -6; }
+    int _ret = -5;
+    size_t _urlLen = strlen(url);
+    strncpy(cur, url, 4095); cur[4095] = '\0';
+    if (_urlLen >= 4096) trace_mark("aseg trunc url len=%u cap=4096", (unsigned)_urlLen);
 
     uint8_t lead[4096]; int leadLen = 0; long clen = -1; int chunked = 0;
     int opened = 0;
     /* keep learned uaMode across fetches on this channel */
     for (int hop = 0; hop < 10 && !opened; hop++) {
-        if (c->abort) { conn_close(c); c->kaAlive = 0; return -9; }   // bail between redirect hops on teardown
+        if (c->abort) { conn_close(c); c->kaAlive = 0; { _ret = -9; goto out; } }   // bail between redirect hops on teardown
         if (sceKernelGetProcessTime() - budget0 > c->budgetUs) {
-            conn_close(c); c->kaAlive = 0; return -12;               // dead/slow host: fail fast
+            conn_close(c); c->kaAlive = 0; { _ret = -12; goto out; }               // dead/slow host: fail fast
         }
         watchdog_kick();
-        if (parse_url(c, cur) != 0) { conn_close(c); c->kaAlive = 0; return -1; }
-        if (resolve_host(c) != 0) { conn_close(c); c->kaAlive = 0; diag_stage(c, "dns"); return -2; }
+        if (parse_url(c, cur) != 0) { conn_close(c); c->kaAlive = 0; { _ret = -1; goto out; } }
+        if (resolve_host(c) != 0) { conn_close(c); c->kaAlive = 0; diag_stage(c, "dns"); { _ret = -2; goto out; } }
         // Reuse the kept-alive socket if it's to the same host:port:tls.
         // This was disabled in v04.12 to test a response-desync theory. That theory
         // was disproved (the wrong-playlist symptom turned out to be the main thread
@@ -864,18 +875,18 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
         // on EVERY segment -- measured open=1.6-3.4s against 0.3s from a PC.
         int reuse = (c->kaAlive && c->kaGen == c->abortGen && c->sock >= 0 && c->kaPort == c->port &&
                      c->kaTlsmode == c->tlsmode && strcmp(c->kaHost, c->host) == 0);
-        int status = 0; char loc[1400];
-        int rc = do_request(c, reuse, &status, loc, sizeof(loc), lead, &leadLen, &clen, &chunked);
+        int status = 0; locbuf[0] = '\0';
+        int rc = do_request(c, reuse, &status, locbuf, 4096, lead, &leadLen, &clen, &chunked);
         if (rc != 0 && reuse) {            // stale keep-alive socket -> fresh connect once
             conn_close(c); c->kaAlive = 0;
-            rc = do_request(c, 0, &status, loc, sizeof(loc), lead, &leadLen, &clen, &chunked);
+            rc = do_request(c, 0, &status, locbuf, 4096, lead, &leadLen, &clen, &chunked);
         }
         // Location may be relative ("/path", "seg.ts", "?x=1"); parse_url only
         // takes absolute http(s) URLs, so resolve it against the URL that
         // answered (RFC 7231 7.1.2) instead of failing the next hop.
         if (rc == 1 && loc[0]) {
             hlspl_resolve_ref(cur, loc, c->redirect, sizeof(c->redirect));
-            snprintf(cur, sizeof(cur), "%s", c->redirect);
+            snprintf(cur, 4096, "%s", c->redirect);
             c->kaAlive = 0; continue;
         }
         if (rc != 0) {
@@ -896,11 +907,11 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
                     c->d.lastStatus = nstatus;
                     c->okStatus = nstatus; c->crStart = -1; c->okNative = 1;
                     snprintf(c->d.lastLine, sizeof(c->d.lastLine), "native HTTP");
-                    return 0;
+                    { _ret = 0; goto out; }
                 }
                 if (*outBuf) { free(*outBuf); *outBuf = NULL; *outLen = 0; }
             }
-            return -3;
+            { _ret = -3; goto out; }
         }
         if ((status == 401 || status == 403) && c->stream && urlopt_has_page_headers()) {
             // Browser extensions can observe the outer page before the exact
@@ -957,7 +968,7 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
                     c->okStatus = native_status; c->crStart = -1; c->okNative = 1;
                     snprintf(c->d.lastLine, sizeof(c->d.lastLine), "native HTTP");
                     trace_mark("aseg native retry ok status=%d host=%s ch=%d", native_status, c->host, (int)(c - g_ch));
-                    return 0;
+                    { _ret = 0; goto out; }
                 }
                 trace_mark("aseg native retry fail status=%d rc=%d host=%s ch=%d", native_status, native_rc, c->host, (int)(c - g_ch));
                 if (*outBuf) { free(*outBuf); *outBuf = NULL; *outLen = 0; }
@@ -976,7 +987,7 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
                     continue;
                 }
             }
-            return -4;
+            { _ret = -4; goto out; }
         }
         c->okStatus = status;
         {
@@ -986,14 +997,14 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
         }
         opened = 1;
     }
-    if (!opened) { conn_close(c); c->kaAlive = 0; return -5; }
+    if (!opened) { conn_close(c); c->kaAlive = 0; { _ret = -5; goto out; } }
 
     // Probe (AsegOpts): the server says media, so this is not a page. Stop
     // before reading a byte of what may be an endless stream; the body is
     // unread, so the socket is never reused.
     if (c->stopAfterHeaders && c->stopAfterHeaders(c->ctype)) {
         conn_close(c); c->kaAlive = 0;
-        return ASEG_STOPPED;
+        { _ret = ASEG_STOPPED; goto out; }
     }
     if (c->sink) return stream_body(c, budget0, gen0, lead, leadLen, clen, chunked);
 
@@ -1004,13 +1015,13 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
         if (rc != 0) { conn_close(c); c->kaAlive = 0; return rc; }
         if (cut) { conn_close(c); c->kaAlive = 0; }   // rest of the body unread
         else keep_alive(c, gen0);
-        return 0;
+        { _ret = 0; goto out; }
     }
 
     watchdog_note("aseg/alloc");
     size_t cap = 256 * 1024, used = 0;
     uint8_t *buf = malloc(cap);
-    if (!buf) { conn_close(c); c->kaAlive = 0; return -6; }
+    if (!buf) { conn_close(c); c->kaAlive = 0; { _ret = -6; goto out; } }
     if (leadLen > 0) { memcpy(buf, lead, leadLen); used = leadLen; }
 
     if (clen >= 0) {
@@ -1020,11 +1031,11 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
         size_t need = (size_t)clen;
         int cut = 0;
         if (need > (size_t)c->maxBytes) {
-            if (!c->truncate) { free(buf); conn_close(c); c->kaAlive = 0; return -10; }
+            if (!c->truncate) { free(buf); conn_close(c); c->kaAlive = 0; { _ret = -10; goto out; } }
             need = (size_t)c->maxBytes; cut = 1;       // probe: keep the head only
         }
         while (used < need) {
-            if (c->abort) { free(buf); conn_close(c); c->kaAlive = 0; return -9; }
+            if (c->abort) { free(buf); conn_close(c); c->kaAlive = 0; { _ret = -9; goto out; } }
             // Budget + watchdog, exactly as the unknown-length loop below has.
             // Their absence here was the long-standing zap crash: a server that
             // sends Content-Length and then TRICKLES the body keeps conn_read
@@ -1036,7 +1047,7 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
             // channel switches, so a burst leaves a degraded keep-alive
             // connection that then trickles.
             if (sceKernelGetProcessTime() - budget0 > c->budgetUs) {
-                free(buf); conn_close(c); c->kaAlive = 0; return -12;
+                free(buf); conn_close(c); c->kaAlive = 0; { _ret = -12; goto out; }
             }
             watchdog_kick();
             if (used + 64 * 1024 > cap) {
@@ -1044,12 +1055,12 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
                 size_t lim = (size_t)c->maxBytes > ASEG_FETCH_CAP ? (size_t)c->maxBytes : ASEG_FETCH_CAP;
                 if (ncap > lim) ncap = lim;
                 uint8_t *nb = realloc(buf, ncap);
-                if (!nb) { free(buf); conn_close(c); c->kaAlive = 0; return -7; }
+                if (!nb) { free(buf); conn_close(c); c->kaAlive = 0; { _ret = -7; goto out; } }
                 buf = nb; cap = ncap;
             }
             int want = (int)(need - used); if (want > (int)(cap - used)) want = (int)(cap - used);
             int r = conn_read(c, buf + used, want);
-            if (r <= 0) { free(buf); conn_close(c); c->kaAlive = 0; return -11; }  // short read -> fail+reconnect
+            if (r <= 0) { free(buf); conn_close(c); c->kaAlive = 0; { _ret = -11; goto out; } }  // short read -> fail+reconnect
             used += r;
         }
         if (cut) { conn_close(c); c->kaAlive = 0; if (used > need) used = need; }   // rest unread
@@ -1058,9 +1069,9 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
         watchdog_note("aseg/body-eof");
         // Unknown length (no Content-Length): read to EOF, then close (no reuse).
         for (;;) {
-            if (c->abort) { free(buf); conn_close(c); c->kaAlive = 0; return -9; }
+            if (c->abort) { free(buf); conn_close(c); c->kaAlive = 0; { _ret = -9; goto out; } }
             if (sceKernelGetProcessTime() - budget0 > c->budgetUs) {
-                free(buf); conn_close(c); c->kaAlive = 0; return -12;
+                free(buf); conn_close(c); c->kaAlive = 0; { _ret = -12; goto out; }
             }
             watchdog_kick();
             if (c->truncate && used >= (size_t)c->maxBytes) { used = (size_t)c->maxBytes; break; }   // probe: head only
@@ -1068,10 +1079,10 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
                 watchdog_note("eof/grow");
                 size_t ncap = cap * 2;
                 if (ncap > (size_t)c->maxBytes) ncap = (size_t)c->maxBytes;
-                if (ncap <= cap && !c->truncate) { free(buf); conn_close(c); c->kaAlive = 0; return -10; }
+                if (ncap <= cap && !c->truncate) { free(buf); conn_close(c); c->kaAlive = 0; { _ret = -10; goto out; } }
                 if (ncap > cap) {
                     uint8_t *nb = realloc(buf, ncap);
-                    if (!nb) { free(buf); conn_close(c); c->kaAlive = 0; return -7; }
+                    if (!nb) { free(buf); conn_close(c); c->kaAlive = 0; { _ret = -7; goto out; } }
                     buf = nb; cap = ncap;
                 }
             }
@@ -1085,9 +1096,9 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
         conn_close(c); c->kaAlive = 0;
     }
 
-    if (used == 0) { free(buf); return -8; }
+    if (used == 0) { free(buf); { _ret = -8; goto out; } }
     *outBuf = buf; *outLen = (int)used;
-    return 0;
+    { _ret = 0; goto out; }
 }
 
 // Create the channel locks ONCE, from main(), before any thread can fetch.
@@ -1136,6 +1147,13 @@ void aseg_init(void) {
 // fetch), so fewer bytes than asked means the resource ends there. SceHttp
 // stops at the time budget and keeps what it has, so from it only a complete
 // range counts.
+
+out:
+    free(cur);
+    free(locbuf);
+    return _ret;
+}
+
 static int range_fixup(AsegCh *c, uint8_t **outBuf, int *outLen) {
     int64_t have = *outLen;
     if (c->okStatus == 206) {

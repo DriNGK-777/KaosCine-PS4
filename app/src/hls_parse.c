@@ -279,9 +279,9 @@ int hlspl_parse_media(HlsPlaylist *pl, char *body, const char *base) {
     // EXT-X-BYTERANGE: pending sub-range for the next URI; without "@o" it
     // continues right after the previous sub-range of the same resource.
     int64_t pendLen = 0, pendOff = -1, prevEnd = 0;
-    char prevRangeUri[2048] = "";
+    char prevRangeUri[3072] = "";
 
-    char resolved[2048], val[2048];
+    char resolved[3072], val[3072];
     char *save = NULL;
     for (char *line = strtok_r(body, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
         rstrip(line);
@@ -455,7 +455,7 @@ int hlspl_collect_variants(HlsPlaylist *pl, const char *body, const char *base) 
             int llen = le ? (int)(le - ls) : (int)strlen(ls);
             while (llen > 0 && (ls[llen-1] == '\r' || ls[llen-1] == ' ')) llen--;
             if (llen > 0 && ls[0] != '#') {
-                char ref[2048]; int l = llen < (int)sizeof(ref) ? llen : (int)sizeof(ref) - 1;
+                char ref[3072]; int l = llen < (int)sizeof(ref) ? llen : (int)sizeof(ref) - 1;
                 memcpy(ref, ls, (size_t)l); ref[l] = '\0';
                 hlspl_resolve_url(base, ref, pl->variants[pl->variantCount].url, sizeof(pl->variants[0].url));
                 pl->variants[pl->variantCount].bw = bw;

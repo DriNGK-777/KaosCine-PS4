@@ -39,7 +39,7 @@ static HlsPlaylist g_pl;
 #define g_variants     g_pl.variants
 static int     g_segIdx;          // current segment being read
 static int     g_initPending;     // 1 = init segment still to be streamed first
-static char    g_mediaUrl[2048];  // current media playlist URL (for live refresh)
+static char    g_mediaUrl[3072];  // current media playlist URL (for live refresh)
 #define g_variantCount g_pl.variantCount
 // Does the body we parsed actually belong to the URL we asked for?
 static volatile unsigned g_openGen = 0;   // bumped on every close/open
@@ -105,7 +105,7 @@ static volatile int g_upshiftReq;
 // (the same machinery an fMP4 seek uses). Sticky across that reopen by design.
 static int        g_preferVariant = -1;
 static volatile int g_variantSwitchPending = 0;
-static char       g_lastMasterUrl[2048];
+static char       g_lastMasterUrl[3072];
 static int        g_fastFetchStreak;
 static int        g_estBandwidth;
 static int        g_autoMaxHeight = 720;
@@ -304,7 +304,7 @@ int hls_buffer_pct(void) {
 // EXT-X-KEY shares its key, and live refreshes repeat the tag. A spinlock
 // (no init race) held only for the copies; fetches happen outside it.
 #define HLS_KEY_CACHE 8
-typedef struct { char uri[2048]; uint8_t key[16]; unsigned age; } HlsKeySlot;
+typedef struct { char uri[3072]; uint8_t key[16]; unsigned age; } HlsKeySlot;
 static HlsKeySlot   g_keys[HLS_KEY_CACHE];
 static unsigned     g_keyAge;
 static volatile int g_keyLock;
@@ -365,10 +365,10 @@ static int key_get(int ch, const char *uri, uint8_t key[16], int refetch) {
 // Everything one segment fetch needs, copied out of the playlist (under the
 // owner's lock) so it stays valid while the playlist is refreshed or freed.
 typedef struct {
-    char    url[2048];
+    char    url[3072];
     int64_t off, len;          // byte range; len 0 = whole resource
     int     encrypted;
-    char    keyUri[2048];
+    char    keyUri[3072];
     uint8_t iv[16];
 } SegJob;
 
@@ -470,7 +470,7 @@ static void *prefetch_main(void *arg) {
     (void)arg;
     for (;;) {
         int slot = -1, seg = -1;
-        char url[2048];
+        char url[3072];
         url[0] = '\0';
 
         scePthreadMutexLock(&g_prefMtx);
@@ -749,7 +749,7 @@ static void *apref_main(void *arg) {
     (void)arg;
     for (;;) {
         int slot = -1, seg = -1;
-        char url[2048];
+        char url[3072];
         url[0] = '\0';
 
         scePthreadMutexLock(&g_aprefMtx);
@@ -933,7 +933,7 @@ static int g_lastFetchRc, g_lastFetchLen;
 // on worker threads never see it. Cleared whenever the title (master URL) changes.
 #define PLC_SLOTS 4
 #define PLC_TTL_US (20ULL * 60 * 1000 * 1000)
-typedef struct { char url[2048]; char *body; int len; uint64_t at; int vod; } PlCache;
+typedef struct { char url[3072]; char *body; int len; uint64_t at; int vod; } PlCache;
 static PlCache g_plc[PLC_SLOTS];
 static int  g_plcActive = 0;      // 1 only inside hls_open
 static int  g_plcTitleVod = 0;    // current title proved VOD -> its master is cacheable too
@@ -976,7 +976,7 @@ static void plc_put(const char *url, const char *body, int len) {
 static char *fetch_all(const char *url, int *outlen) {
     uint8_t *raw = NULL;
     int len = 0;
-    char fetchUrl[2048];
+    char fetchUrl[3072];
     snprintf(fetchUrl, sizeof(fetchUrl), "%s", url);
     hlspl_prefer_plain_s3(fetchUrl, sizeof(fetchUrl));
     if (g_plcActive) {
@@ -1055,7 +1055,7 @@ static void collect_subtitles(const char *body, const char *base, const char *gr
             memcpy(line, p, (size_t)cl); line[cl] = '\0';
             p = eol;
             if (!strstr(line, "TYPE=SUBTITLES")) continue;
-            char uri[2048];
+            char uri[3072];
             if (!attr_quoted(line, "URI=", uri, sizeof(uri))) continue;
             char gid[64] = ""; attr_quoted(line, "GROUP-ID=", gid, sizeof(gid));
             int inGroup = group && group[0] && strcmp(gid, group) == 0;
@@ -1100,7 +1100,7 @@ int hls_audio_renditions(HlsAudioRendition *out, int max, int *cur) {
 // -1 if there is none.
 static int find_audio_uri(const char *body, const char *base, const char *group,
                           char *out, int cap) {
-    static char uris[HLS_MAX_AUDIO_RENDITIONS][2048];   // open path only (single-threaded)
+    static char uris[HLS_MAX_AUDIO_RENDITIONS][3072];   // open path only (single-threaded)
     int groupSeen = 0;
     for (int pass = 0; pass < 2; pass++) {
         // Pass 0: does any rendition carry the variant's group? Pass 1: collect.
@@ -1114,7 +1114,7 @@ static int find_audio_uri(const char *body, const char *base, const char *group,
             memcpy(line, p, cl); line[cl] = '\0';
             p = eol;
             if (!strstr(line, "TYPE=AUDIO")) continue;
-            char uri[2048];
+            char uri[3072];
             if (!attr_quoted(line, "URI=", uri, sizeof(uri))) continue;  // muxed: not a separate rendition
             char gid[64] = ""; attr_quoted(line, "GROUP-ID=", gid, sizeof(gid));
             int inGroup = group && group[0] && strcmp(gid, group) == 0;
@@ -1164,7 +1164,7 @@ static void free_asegs(void) {
 // fetch + parse the audio media playlist. Returns 0 if audio is ready.
 static int setup_audio_rendition(const char *masterBody, const char *masterUrl) {
     const char *group = (g_curVariant >= 0) ? g_variants[g_curVariant].agroup : "";
-    char auri[2048];
+    char auri[3072];
     if (find_audio_uri(masterBody, masterUrl, group, auri, sizeof(auri)) != 0) return -1;
     int len = 0;
     char *abody = fetch_all(auri, &len);          // httpsrc is free at open time
@@ -1186,12 +1186,15 @@ static int load_variant(int idx) {
     int len = 0;
     watchdog_note("lv/fetch");
     { const char *u = g_variants[idx].url; int L = (int)strlen(u);
-      snprintf(g_dbgVarUrl, sizeof(g_dbgVarUrl), "%s", L > 50 ? u + L - 50 : u); }
+      snprintf(g_dbgVarUrl, sizeof(g_dbgVarUrl), "%s", L > 50 ? u + L - 50 : u);
+      trace_mark("hls variant fetch idx=%d len=%d host=%.*s", idx, L,
+                 (int)(strstr(u, "://") ? strcspn(strstr(u, "://") + 3, "/") : 0),
+                 strstr(u, "://") ? strstr(u, "://") + 3 : ""); }
     char *body = fetch_all(g_variants[idx].url, &len);
     watchdog_note("lv/post-fetch");
     if (!body) return -1;
     int nextSeq = g_mediaSeq + g_segIdx;
-    char mediaUrl[2048];
+    char mediaUrl[3072];
     strncpy(mediaUrl, g_variants[idx].url, sizeof(mediaUrl) - 1);
     mediaUrl[sizeof(mediaUrl) - 1] = '\0';
     watchdog_note("lv/free-segs");
@@ -1263,6 +1266,7 @@ static int hls_open_body(const char *url) {
                  trace_mark("hls open fetch fail rc=%d len=%d st=%d line=%s hostdbg=%s",
                             g_lastFetchRc, g_lastFetchLen, aseg_last_status(), aseg_last_line(), g_dbg);
                  { aseg_set_playlist_budget(0); return -1; } }
+    trace_mark("hls master fetch ok len=%d", len);
     if (strstr(body, "#EXTM3U") == NULL) {
         snprintf(g_dbg, sizeof(g_dbg), "not a playlist");
         free(body); { aseg_set_playlist_budget(0); return -2; }
@@ -1359,7 +1363,7 @@ static int refresh_live_playlist(void) {
     g_lastRefreshUs = sceKernelGetProcessTime();
 
     int len = 0;
-    char mediaUrl[2048];
+    char mediaUrl[3072];
     strncpy(mediaUrl, g_mediaUrl, sizeof(mediaUrl) - 1);
     mediaUrl[sizeof(mediaUrl) - 1] = '\0';
     char *body = fetch_all(mediaUrl, &len);
