@@ -858,7 +858,10 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
 
     uint8_t lead[4096]; int leadLen = 0; long clen = -1; int chunked = 0;
     int opened = 0;
-    /* keep learned uaMode across fetches on this channel */
+    /* Reset UA mode per fetch; learned mode is host-specific. Keeping it
+     * across hosts made variant CDN requests stick to the manifest host's
+     * winning mode and skip the 401/403 UA cycle. */
+    c->uaMode = 0;
     for (int hop = 0; hop < 10 && !opened; hop++) {
         if (c->abort) { conn_close(c); c->kaAlive = 0; { free(cur); free(locbuf); return -9; } }   // bail between redirect hops on teardown
         if (sceKernelGetProcessTime() - budget0 > c->budgetUs) {
@@ -978,7 +981,7 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
                 int addonUa = (c->stream && strstr(urlopt_headers_for(c->host), "User-Agent:") != NULL);
                 if (!addonUa && c->uaMode < 4) {
                     c->uaMode++;
-                    trace_mark("aseg ua retry mode=%d host=%s ch=%d st=%d", c->uaMode, c->host, (int)(c - g_ch), status);
+                    trace_mark("aseg ua retry mode=%d host=%s ch=%d st=%d pathlen=%d", c->uaMode, c->host, (int)(c - g_ch), status, (int)strlen(c->path));
                     conn_close(c); c->kaAlive = 0;
                     leadLen = 0; clen = -1; chunked = 0;
                     opened = 0;

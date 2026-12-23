@@ -1187,9 +1187,10 @@ static int load_variant(int idx) {
     watchdog_note("lv/fetch");
     { const char *u = g_variants[idx].url; int L = (int)strlen(u);
       snprintf(g_dbgVarUrl, sizeof(g_dbgVarUrl), "%s", L > 50 ? u + L - 50 : u);
-      trace_mark("hls variant fetch idx=%d len=%d host=%.*s", idx, L,
-                 (int)(strstr(u, "://") ? strcspn(strstr(u, "://") + 3, "/") : 0),
-                 strstr(u, "://") ? strstr(u, "://") + 3 : ""); }
+        trace_mark("hls variant fetch idx=%d len=%d host=%.*s q=%d", idx, L,
+                 (int)(strstr(u, "://") ? strcspn(strstr(u, "://") + 3, "/?") : 0),
+                 strstr(u, "://") ? strstr(u, "://") + 3 : "",
+                 (int)(strchr(u, '?') ? strlen(strchr(u, '?') + 1) : 0)); }
     char *body = fetch_all(g_variants[idx].url, &len);
     watchdog_note("lv/post-fetch");
     if (!body) return -1;
