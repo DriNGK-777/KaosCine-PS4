@@ -417,7 +417,7 @@ int kc_meta_parse(const char *json, int len, kc_meta_detail_t *out)
                     while (q > v->id && *q != ':') q--;
                     if (*q == ':') {
                         char tmp[24]; size_t n = (size_t)(end - (q + 1));
-                        if (n > 0 && n < sizeof(tmp)) { memcpy(tmp, q+1, n); tmp[n]=' '; nums[parts++] = atoi(tmp); }
+                        if (n > 0 && n < sizeof(tmp)) { memcpy(tmp, q+1, n); tmp[n]=0; nums[parts++] = atoi(tmp); }
                         end = q; p = q;
                     } else break;
                 }
