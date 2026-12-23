@@ -352,6 +352,7 @@ static int g_detailLoading, g_detailBatch;
 static char g_detailErr[160];
 static int g_seasons[64], g_nseasons, g_season;
 static int g_epSel, g_epScroll;
+static int g_manualSeason = 1, g_manualEpisode = 1;
 static kc_stream_t g_streams[KC_MAX_STREAMS], g_streamTmp[KC_MAX_STREAMS];
 static int g_nstreams, g_streamSel, g_streamScroll, g_streamLoading, g_streamBatch;
 static int g_streamIgnored, g_streamFailed, g_streamNAddons;
@@ -726,7 +727,8 @@ static void kc_open_streams(const char *id, const char *label, uint64_t nowUs) {
 }
 
 static void kc_ui_open_details(const kc_meta_t *m, uint64_t nowUs) {
-    int ai;
+    int idxs[KC_MAX_ADDONS];
+    int n = 0;
     (void)nowUs;
     memset(&g_detail, 0, sizeof(g_detail));
     g_detail.meta = *m;
@@ -735,10 +737,20 @@ static void kc_ui_open_details(const kc_meta_t *m, uint64_t nowUs) {
     g_detailBatch = 0;
     g_detailErr[0] = '\0';
     g_nseasons = 0; g_season = 0; g_epSel = 0; g_epScroll = 0;
-    ai = kc_addon_for_resource("meta", m->type, m->id);
-    if (ai >= 0) {
-        g_detailBatch = kc_request_meta(ai, m->type, m->id);
+    g_manualSeason = 1; g_manualEpisode = 1;
+    n = kc_addons_meta_capable(m->type, m->id, idxs, KC_MAX_ADDONS);
+    if (n <= 0) {
+        /* fallback: try first addon that declares meta (no idPrefix filter) */
+        int ai = kc_addon_for_resource("meta", m->type, m->id);
+        if (ai >= 0) { idxs[0] = ai; n = 1; }
+    }
+    if (n > 0) {
+        g_detailBatch = kc_request_meta_multi(m->type, m->id, idxs, n);
         g_detailLoading = (g_detailBatch > 0);
+        trace_mark("kc meta req id=%s type=%s addons=%d batch=%d", m->id, m->type, n, g_detailBatch);
+    } else {
+        snprintf(g_detailErr, sizeof(g_detailErr), "Nenhum addon com meta para este titulo");
+        trace_mark("kc meta no addon id=%s type=%s", m->id, m->type);
     }
 }
 
@@ -823,9 +835,25 @@ static void kc_view_back(void) {
 static void kc_input_details(uint32_t pressed, uint64_t nowUs, KcAction *act) {
     int isSeries = (strcmp(g_detail.meta.type, "series") == 0);
     (void)act;
-    if (!isSeries || g_nseasons <= 0) {
+    if (!isSeries) {
         if (pressed & ORBIS_PAD_BUTTON_CROSS) {
             kc_open_streams(g_detail.meta.id, g_detail.meta.name[0] ? g_detail.meta.name : g_detail.meta.id, nowUs);
+        }
+        return;
+    }
+    if (g_nseasons <= 0) {
+        /* Manual fallback when addon meta has no episode list (videos=0). */
+        if (pressed & ORBIS_PAD_BUTTON_L1) { if (g_manualSeason > 1) g_manualSeason--; return; }
+        if (pressed & ORBIS_PAD_BUTTON_R1) { g_manualSeason++; return; }
+        if (pressed & ORBIS_PAD_BUTTON_UP) { if (g_manualEpisode > 1) g_manualEpisode--; return; }
+        if (pressed & ORBIS_PAD_BUTTON_DOWN) { g_manualEpisode++; return; }
+        if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+            char id[KC_ID_MAX];
+            char label[220];
+            const char *vid = g_detail.meta.id;
+            if (kc_episode_id(g_detail.meta.id, g_manualSeason, g_manualEpisode, id, (int)sizeof(id)) == 0) vid = id;
+            snprintf(label, sizeof(label), "%s  T%dE%d", g_detail.meta.name[0] ? g_detail.meta.name : g_detail.meta.id, g_manualSeason, g_manualEpisode);
+            kc_open_streams(vid, label, nowUs);
         }
         return;
     }
@@ -852,13 +880,15 @@ static void kc_input_details(uint32_t pressed, uint64_t nowUs, KcAction *act) {
         } else if (pressed & ORBIS_PAD_BUTTON_CROSS) {
             const kc_video_t *v = &g_detail.videos[eps[g_epSel]];
             char id[KC_ID_MAX];
-            char label[200];
+            char label[220];
             const char *vid = v->id;
+            int vs = v->season > 0 ? v->season : ((g_season >= 0 && g_season < g_nseasons && g_seasons[g_season] > 0) ? g_seasons[g_season] : 1);
+            int ve = v->episode > 0 ? v->episode : (g_epSel + 1);
             if (!vid || !vid[0]) {
-                if (kc_episode_id(g_detail.meta.id, v->season, v->episode, id, (int)sizeof(id)) == 0) vid = id;
+                if (kc_episode_id(g_detail.meta.id, vs, ve, id, (int)sizeof(id)) == 0) vid = id;
                 else vid = g_detail.meta.id;
             }
-            snprintf(label, sizeof(label), "%s  T%dE%d", g_detail.meta.name[0] ? g_detail.meta.name : g_detail.meta.id, v->season, v->episode);
+            snprintf(label, sizeof(label), "%s  T%dE%d", g_detail.meta.name[0] ? g_detail.meta.name : g_detail.meta.id, vs, ve);
             kc_open_streams(vid, label, nowUs);
             return;
         } else {
@@ -1692,6 +1722,9 @@ static void kc_draw_details(Gfx *g, uint64_t nowUs) {
             int start = g_epScroll;
             int rowH = 56;
             int ly = y + 410;
+            char hint[220];
+            snprintf(hint, sizeof(hint), "L1/R1 temporada  |  Cima/Baixo episodio  |  X abrir fontes  (videos=%d)", g_detail.nvideos);
+            gfx_text(g, rightX, y + 392, hint, 2, KC_MUT);
             if (n <= 0) {
                 gfx_text(g, rightX, ly, "Nenhum episodio nesta temporada", 2, KC_MUT);
             }
@@ -1702,7 +1735,7 @@ static void kc_draw_details(Gfx *g, uint64_t nowUs) {
                 char left[48], name[180];
                 int focused = (idx == g_epSel);
                 if (focused) { kc_panel(g, rightX - 8, ry - 4, rightW, rowH, 8, KC_CARD); gfx_rect(g, rightX - 8, ry - 4, 6, rowH, KC_ACCENT); }
-                snprintf(left, sizeof(left), "T%dE%d", v->season, v->episode);
+                snprintf(left, sizeof(left), "T%dE%d", v->season > 0 ? v->season : g_seasons[g_season], v->episode > 0 ? v->episode : (idx + 1));
                 gfx_text(g, rightX + 10, ry + 14, left, 2, KC_ACCENT2);
                 snprintf(name, sizeof(name), "%s", v->title[0] ? v->title : "Episodio");
                 kc_clip(name, (int)sizeof(name), rightW - 140, 2);
@@ -1712,7 +1745,16 @@ static void kc_draw_details(Gfx *g, uint64_t nowUs) {
     } else {
         kc_panel(g, rightX, y + 360, 220, 54, 10, KC_ACCENT);
         gfx_text(g, rightX + 28, y + 376, "X  Assistir", 3, KC_TXT);
-        if (strcmp(type, "series") == 0) gfx_text(g, rightX, y + 430, "Sem lista de episodios. X busca streams do titulo.", 2, KC_MUT);
+        if (strcmp(type, "series") == 0) {
+            char msg[280];
+            char hint[280];
+            snprintf(msg, sizeof(msg), "Sem lista de episodios do addon (videos=%d). Selecao manual:", g_detail.nvideos);
+            gfx_text(g, rightX, y + 430, msg, 2, KC_MUT);
+            snprintf(hint, sizeof(hint), "Temporada %d   Episodio %d", g_manualSeason, g_manualEpisode);
+            kc_panel(g, rightX, y + 462, 420, 54, 10, KC_CARD_HI);
+            gfx_text(g, rightX + 18, y + 478, hint, 3, KC_TXT);
+            gfx_text(g, rightX, y + 530, "L1/R1 temporada  |  Cima/Baixo episodio  |  X abrir fontes", 2, KC_MUT);
+        }
     }
 }
 
@@ -2126,7 +2168,28 @@ void kc_ui_tick(uint64_t nowUs) {
             if (rep.ok && rep.body) {
                 if (kc_meta_parse((const char *)rep.body, rep.len, &g_detailTmp) == 0) {
                     kc_meta_t fb = g_detail.meta;
-                    g_detail = g_detailTmp;
+                    int haveVideos = (g_detail.nvideos > 0);
+                    int newVideos = (g_detailTmp.nvideos > 0);
+                    if (!haveVideos && newVideos) {
+                        g_detail = g_detailTmp;
+                    } else if (haveVideos && !newVideos) {
+                        /* keep existing videos/season data; merge missing scalars only */
+                        kc_meta_t *dst = &g_detail.meta;
+                        kc_meta_t *src = &g_detailTmp.meta;
+                        if (!dst->name[0] && src->name[0]) snprintf(dst->name, sizeof(dst->name), "%s", src->name);
+                        if (!dst->poster[0] && src->poster[0]) snprintf(dst->poster, sizeof(dst->poster), "%s", src->poster);
+                        if (!dst->background[0] && src->background[0]) snprintf(dst->background, sizeof(dst->background), "%s", src->background);
+                        if (!dst->description[0] && src->description[0]) snprintf(dst->description, sizeof(dst->description), "%s", src->description);
+                        if (!dst->releaseInfo[0] && src->releaseInfo[0]) snprintf(dst->releaseInfo, sizeof(dst->releaseInfo), "%s", src->releaseInfo);
+                        if (!dst->runtime[0] && src->runtime[0]) snprintf(dst->runtime, sizeof(dst->runtime), "%s", src->runtime);
+                        if (dst->ngenres == 0 && src->ngenres > 0) { dst->ngenres = src->ngenres; memcpy(dst->genres, src->genres, sizeof(src->genres)); }
+                        if (dst->imdbRating <= 0 && src->imdbRating > 0) dst->imdbRating = src->imdbRating;
+                    } else {
+                        /* both empty or both have videos: prefer richer one */
+                        if (newVideos && g_detailTmp.nvideos >= g_detail.nvideos) g_detail = g_detailTmp;
+                        else if (!haveVideos) g_detail = g_detailTmp;
+                    }
+                    /* always backfill missing identity fields from original card */
                     if (!g_detail.meta.name[0] && fb.name[0]) snprintf(g_detail.meta.name, sizeof(g_detail.meta.name), "%s", fb.name);
                     if (!g_detail.meta.poster[0] && fb.poster[0]) snprintf(g_detail.meta.poster, sizeof(g_detail.meta.poster), "%s", fb.poster);
                     if (!g_detail.meta.background[0] && fb.background[0]) snprintf(g_detail.meta.background, sizeof(g_detail.meta.background), "%s", fb.background);
@@ -2136,13 +2199,14 @@ void kc_ui_tick(uint64_t nowUs) {
                     if (g_detail.meta.ngenres == 0 && fb.ngenres > 0) { g_detail.meta.ngenres = fb.ngenres; memcpy(g_detail.meta.genres, fb.genres, sizeof(fb.genres)); }
                     if (g_detail.meta.imdbRating <= 0 && fb.imdbRating > 0) g_detail.meta.imdbRating = fb.imdbRating;
                     kc_build_seasons();
-                    trace_mark("kc meta videos=%d seasons=%d type=%s", g_detail.nvideos, g_nseasons, g_detail.meta.type);
-                    g_detailErr[0] = '\0';
+                    trace_mark("kc meta videos=%d seasons=%d type=%s addon=%d", g_detail.nvideos, g_nseasons, g_detail.meta.type, rep.addonIdx);
+                    if (g_detail.nvideos > 0 || strcmp(g_detail.meta.type, "series") != 0) g_detailErr[0] = '\0';
+                    else if (rep.last) snprintf(g_detailErr, sizeof(g_detailErr), "Meta sem lista de episodios (videos=0)");
                 } else {
-                    snprintf(g_detailErr, sizeof(g_detailErr), "Detalhes indisponiveis (resposta invalida)");
+                    if (g_detail.nvideos <= 0 && rep.last) snprintf(g_detailErr, sizeof(g_detailErr), "Detalhes indisponiveis (resposta invalida)");
                 }
             } else {
-                snprintf(g_detailErr, sizeof(g_detailErr), "Detalhes indisponiveis (addon offline)");
+                if (g_detail.nvideos <= 0 && rep.last) snprintf(g_detailErr, sizeof(g_detailErr), "Detalhes indisponiveis (addon offline)");
             }
             if (rep.last) g_detailLoading = 0;
             if (rep.body) free(rep.body);

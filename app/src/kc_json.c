@@ -390,6 +390,18 @@ int kc_meta_parse(const char *json, int len, kc_meta_detail_t *out)
             v = &out->videos[out->nvideos];
             memset(v, 0, sizeof *v);
             if (is_nonempty_str(id)) copy_str(v->id, (int)sizeof v->id, id);
+            else if (cJSON_IsNumber(id)) {
+                char tmp[64]; snprintf(tmp, sizeof(tmp), "%lld", (long long)id->valuedouble);
+                copy_raw(v->id, (int)sizeof v->id, tmp);
+            } else {
+                const cJSON *id2 = obj_get(it, "video_id");
+                if (!id2) id2 = obj_get(it, "_id");
+                if (is_nonempty_str(id2)) copy_str(v->id, (int)sizeof v->id, id2);
+                else if (cJSON_IsNumber(id2)) {
+                    char tmp[64]; snprintf(tmp, sizeof(tmp), "%lld", (long long)id2->valuedouble);
+                    copy_raw(v->id, (int)sizeof v->id, tmp);
+                }
+            }
             season = obj_get(it, "season");
             episode = obj_get(it, "episode");
             if (!cJSON_IsNumber(season) && !cJSON_IsString(season)) {
@@ -464,6 +476,19 @@ int kc_meta_parse(const char *json, int len, kc_meta_detail_t *out)
                     memset(v, 0, sizeof *v);
                     id = obj_get(ep, "id");
                     if (is_nonempty_str(id)) copy_str(v->id, (int)sizeof v->id, id);
+                    else if (cJSON_IsNumber(id)) { char tmp[64]; snprintf(tmp,sizeof(tmp),"%lld",(long long)id->valuedouble); copy_raw(v->id,(int)sizeof v->id,tmp); }
+            else if (cJSON_IsNumber(id)) {
+                char tmp[64]; snprintf(tmp, sizeof(tmp), "%lld", (long long)id->valuedouble);
+                copy_raw(v->id, (int)sizeof v->id, tmp);
+            } else {
+                const cJSON *id2 = obj_get(it, "video_id");
+                if (!id2) id2 = obj_get(it, "_id");
+                if (is_nonempty_str(id2)) copy_str(v->id, (int)sizeof v->id, id2);
+                else if (cJSON_IsNumber(id2)) {
+                    char tmp[64]; snprintf(tmp, sizeof(tmp), "%lld", (long long)id2->valuedouble);
+                    copy_raw(v->id, (int)sizeof v->id, tmp);
+                }
+            }
                     v->season = sNum;
                     episode = obj_get(ep, "episode");
                     if (!episode) episode = obj_get(ep, "number");

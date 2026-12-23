@@ -1,4 +1,4 @@
-// KaosCine addon store: installed addons in /data/kaoscine, cached manifests
+﻿// KaosCine addon store: installed addons in /data/kaoscine, cached manifests
 // and the background network worker that serves catalogs, meta and streams.
 #ifndef KC_ADDONS_H
 #define KC_ADDONS_H
@@ -42,6 +42,7 @@ typedef struct {
 
 int kc_catalog_refs(const char *type, kc_catalog_ref_t *out, int max);
 int kc_addon_for_resource(const char *resource, const char *type, const char *id);
+int kc_addons_meta_capable(const char *type, const char *id, int *out, int max);
 int kc_addons_stream_capable(const char *type, const char *id, int *out, int max);
 int kc_addons_search_capable(int *out, int max);
 
@@ -61,6 +62,7 @@ typedef struct {
 int kc_request_catalog(int addonIdx, const char *type, const char *catId, const char *genre, int skip);
 int kc_request_search(const char *query, const int *addonIdxs, int n);
 int kc_request_meta(int addonIdx, const char *type, const char *id);
+int kc_request_meta_multi(const char *type, const char *id, const int *addonIdxs, int n);
 int kc_request_streams(const char *type, const char *id, const int *addonIdxs, int n);
 
 // Pop one worker result. 1 = delivered, 0 = nothing queued.
@@ -70,3 +72,4 @@ int kc_poll_reply(kc_reply_t *out);
 int kc_net_fetch(const char *url, int maxBytes, uint8_t **buf, int *len);
 
 #endif
+

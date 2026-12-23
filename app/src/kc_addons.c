@@ -583,26 +583,37 @@ int kc_request_search(const char *query, const int *addonIdxs, int n) {
 }
 
 int kc_request_meta(int addonIdx, const char *type, const char *id) {
-    char path[KC_URL_MAX];
-    KcItem item;
-    int rc = 0;
+    int idxs[1];
+    idxs[0] = addonIdx;
+    return kc_request_meta_multi(type, id, idxs, 1);
+}
 
-    if (!g_ready || !type || !type[0] || !id || !id[0]) return 0;
-    memset(&item, 0, sizeof(item));
-    item.kind = KC_REQ_META;
-    item.addonIdx = addonIdx;
-    snprintf(item.type, sizeof(item.type), "%s", type);
+int kc_request_meta_multi(const char *type, const char *id, const int *addonIdxs, int n) {
+    KcItem items[KC_BATCH_MAX];
+    int cnt = 0, batchId = 0;
 
+    if (!g_ready || !type || !type[0] || !id || !id[0] || !addonIdxs || n <= 0) return 0;
     scePthreadMutexLock(&g_mtx);
-    if (addon_ready_locked(addonIdx) && kc_manifest_has(&g_man[addonIdx], "meta", type, id)) {
-        int plen = snprintf(path, sizeof(path), "meta/%s/%s.json", type, id);
-        // The id goes in literally: ':' is legal in a path and series ids use it.
-        if (plen > 0 && (size_t)plen < sizeof(path) &&
-            kc_url_join(g_addons[addonIdx].base, path, item.url, (int)sizeof(item.url)) == 0)
-            rc = enqueue_locked(&item, 1);
+    for (int k = 0; k < n && cnt < KC_BATCH_MAX; k++) {
+        int idx = addonIdxs[k];
+        char path[KC_URL_MAX];
+        int plen;
+        KcItem *it;
+        if (!addon_ready_locked(idx)) continue;
+        if (!kc_manifest_has(&g_man[idx], "meta", type, id)) continue;
+        plen = snprintf(path, sizeof(path), "meta/%s/%s.json", type, id);
+        if (plen <= 0 || (size_t)plen >= sizeof(path)) continue;
+        it = &items[cnt];
+        memset(it, 0, sizeof(*it));
+        if (kc_url_join(g_addons[idx].base, path, it->url, (int)sizeof(it->url)) != 0) continue;
+        it->kind = KC_REQ_META;
+        it->addonIdx = idx;
+        snprintf(it->type, sizeof(it->type), "%s", type);
+        cnt++;
     }
+    if (cnt > 0) batchId = enqueue_locked(items, cnt);
     scePthreadMutexUnlock(&g_mtx);
-    return rc;
+    return batchId;
 }
 
 int kc_request_streams(const char *type, const char *id, const int *addonIdxs, int n) {
@@ -688,6 +699,19 @@ int kc_addon_for_resource(const char *resource, const char *type, const char *id
     }
     scePthreadMutexUnlock(&g_mtx);
     return found;
+}
+
+int kc_addons_meta_capable(const char *type, const char *id, int *out, int max) {
+    int n = 0;
+    int i;
+    if (!g_ready || !type || !id || !out || max <= 0) return 0;
+    scePthreadMutexLock(&g_mtx);
+    for (i = 0; i < g_n && n < max; i++) {
+        if (!g_addons[i].enabled || !g_manOk[i]) continue;
+        if (kc_manifest_has(&g_man[i], "meta", type, id)) out[n++] = i;
+    }
+    scePthreadMutexUnlock(&g_mtx);
+    return n;
 }
 
 int kc_addons_stream_capable(const char *type, const char *id, int *out, int max) {
