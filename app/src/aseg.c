@@ -453,6 +453,8 @@ static int do_request(AsegCh *c, int reuse, int *status, char *loc, int loccap,
     // Cookie/UA to an unrelated list host -- the default User-Agent only.
     const char *xh = opt_headers(c, c->host);
     char range[64] = "";
+    /* Some private CDNs reject unknown/missing UA. Use a neutral HLS player UA. */
+    const char *ua = strstr(xh, "User-Agent:") ? "" : "User-Agent: Lavf/61.7.100\r\n";
     if (c->rangeLen > 0)
         snprintf(range, sizeof(range), "Range: bytes=%lld-%lld\r\n",
                  (long long)c->rangeOff, (long long)(c->rangeOff + c->rangeLen - 1));
@@ -466,7 +468,7 @@ static int do_request(AsegCh *c, int reuse, int *status, char *loc, int loccap,
         "Connection: keep-alive\r\n"
         "\r\n",
         c->path, c->host, xh,
-        strstr(xh, "User-Agent:") ? "" : "User-Agent: PS4Cast/1.0\r\n", range);
+        ua, range);
     if (n <= 0 || n >= (int)sizeof(req)) { conn_close(c); diag_stage(c, "req"); return -3; }
     // Re-arm every request: a kept-alive TLS context outlives the fetch that
     // created it, so a deadline set at handshake time would already be in the
