@@ -1,4 +1,4 @@
-// player.h — URL playback/control interface used by the app and web UI.
+// player.h - URL playback/control interface used by the app and web UI.
 #ifndef PS4CAST_PLAYER_H
 #define PS4CAST_PLAYER_H
 
@@ -30,6 +30,7 @@ const char *player_status(void);     // short human-readable status line
 void player_stage(const char **out); // current player_play stage, for the hang log
 const char *player_error_code(void); // stable web-UI error category, empty when clear
 const char *player_error_message(void); // actionable user-facing detail
+int  player_last_http_status(void); // last HTTP status seen on source open/fail (0 if none)
 void player_clear_error(void);       // dismiss the current playback error
 void player_debug(char *out, int len); // live playback debug state (one line)
 

@@ -1088,6 +1088,9 @@ int main(void) {
     int cinemaNextPrompt = 0;
     char cinemaNextVideoId[KC_ID_MAX] = "";
     char cinemaNextLabel[220] = "";
+
+    int cinemaRefreshTried = 0;
+    int cinemaRefreshPending = 0;
     const int MAX_RECONNECT = 30;     // ~give up after this many attempts
     uint64_t noUserSince = 0;         // first time we saw NO valid signed-in user (debounce)
     uint64_t scrubStart = 0, scrubStep = 0;   // continuous-scrub timing
@@ -1141,6 +1144,27 @@ int main(void) {
 
         if (appMode == MODE_CINEMA && !player_started()) kc_ui_tick(now);
 
+        /* Apply refreshed stream URL from addon after 401/403. */
+        if (cinemaRefreshPending) {
+            KcAction ract; memset(&ract, 0, sizeof(ract));
+            if (kc_ui_take_refreshed_play(&ract)) {
+                snprintf(cinemaSpec, sizeof(cinemaSpec), "%s", ract.spec);
+                cinemaRefreshPending = 0;
+                trace_mark("kc refresh stream apply id=%s vid=%s", cinemaContentId, cinemaVideoId);
+                player_play_async(ract.spec);
+                everDrew = 0; reconnecting = 0; reconnects = 0; hudUntil = now + 5000000ULL;
+            } else if (kc_ui_stream_refresh_failed()) {
+                cinemaRefreshPending = 0;
+                kc_ui_clear_stream_refresh();
+                trace_mark("kc refresh stream failed id=%s vid=%s", cinemaContentId, cinemaVideoId);
+                /* Fall back to original error path by retrying old spec once. */
+                if (cinemaSpec[0]) {
+                    player_play_async(cinemaSpec);
+                    everDrew = 0; reconnecting = 0; reconnects = 0; hudUntil = now + 5000000ULL;
+                }
+            }
+        }
+
         // A valid PS4 user must be signed in. With an ANONYMOUS foreground user
         // (userId=0xffffffff -> sys_fg_user() <= 0) the system's VideoPlayingChecker
         // crashes SceShellUI (the compositor) -> CE-36329-3 -> our display is
@@ -1189,6 +1213,9 @@ int main(void) {
                 pressed = 0;
             } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
                 player_clear_error();
+                cinemaRefreshPending = 0;
+                cinemaRefreshTried = 0;
+                kc_ui_clear_stream_refresh();
                 pressed = 0;
             } else {
                 pressed = 0;
@@ -1252,6 +1279,8 @@ int main(void) {
                     cinemaResumeSec = act.resumeSec;
                     cinemaReturnToDetails = act.returnToDetails ? 1 : 0;
                     cinemaNextPrompt = 0; cinemaNextVideoId[0] = '\0'; cinemaNextLabel[0] = '\0';
+                    cinemaRefreshTried = 0; cinemaRefreshPending = 0;
+                    kc_ui_clear_stream_refresh();
                     kc_ui_prepare_series_playback(act.returnToDetails);
                     kc_ui_note_play(act.title);
                     player_clear_error();
@@ -1374,7 +1403,26 @@ int main(void) {
                     // to show a frame before it is judged dead and retried.
                     reconnectAt = now + s * 2000000ULL + (orc == 0 ? 8000000ULL : 0);
                 } else if (orc != 0) {
-                    everDrew = 0;
+                    int st = player_last_http_status();
+                    int refreshed = 0;
+                    /* BestCine/Pluto live URLs can expire (JWT). Refresh stream once. */
+                    {
+                        const char *refreshId = cinemaVideoId[0] ? cinemaVideoId : cinemaContentId;
+                        if (appMode == MODE_CINEMA && playbackOrigin == PLAYBACK_CINEMA && !cinemaRefreshTried &&
+                            (st == 401 || st == 403) && refreshId && refreshId[0]) {
+                            cinemaRefreshTried = 1;
+                            cinemaRefreshPending = kc_ui_start_stream_refresh(cinemaContentType[0] ? cinemaContentType : "tv",
+                                                                             refreshId, cinemaContentId, cinemaContentName,
+                                                                             cinemaPoster, cinemaVideoId);
+                            trace_mark("kc refresh stream auto st=%d type=%s id=%s pending=%d", st, cinemaContentType[0]?cinemaContentType:"tv", refreshId, cinemaRefreshPending);
+                            if (cinemaRefreshPending) {
+                                player_clear_error();
+                                everDrew = 0;
+                                refreshed = 1;
+                            }
+                        }
+                    }
+                    if (!refreshed) everDrew = 0;
                 } else if (playbackOrigin == PLAYBACK_IPTV) {
                     // Overlays wait while an open holds the old picture (see
                     // `frozen` below), so show the zap banner once it lands:

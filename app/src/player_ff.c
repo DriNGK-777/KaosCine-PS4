@@ -202,6 +202,7 @@ static long g_drops = 0, g_queueDrops = 0, g_lateDrops = 0, g_reorderDrops = 0;
 static long g_audioPkts = 0, g_videoPkts = 0;
 static char g_codecLabel[24] = "";
 static int  g_lastErr = 0;
+static int  g_lastHttpStatus = 0;
 static int64_t g_lastLagUs = 0;
 static uint64_t g_presentUsTotal = 0, g_presentUsMax = 0, g_presentCalls = 0;
 static uint64_t g_decodeUsTotal = 0, g_decodeUsMax = 0, g_decodeCalls = 0;
@@ -431,6 +432,7 @@ const char *player_status(void) { return g_status; }
 const char *player_error_code(void) { return g_errorCode; }
 const char *player_error_message(void) { return g_errorMessage; }
 void player_clear_error(void) {
+    g_lastHttpStatus = 0;
     g_errorCode[0] = '\0'; g_errorMessage[0] = '\0'; g_sourceErrorDiag[0] = '\0';
 }
 static void player_set_error(const char *code, const char *message) {
@@ -854,7 +856,8 @@ static int play_open(const char *url, int requestedHeadstart, double resumeSec) 
         // fix from a link that is simply dead or a server that is down.
         int hst = g_isLocal ? 0 : (g_isHls ? aseg_last_status() : httpsrc_last_status());
         int hst2 = g_isLocal ? 0 : httpsrc_last_status();
-        http_failure_message(hst, detail, sizeof(detail));
+        g_lastHttpStatus = hst ? hst : hst2;
+        http_failure_message(g_lastHttpStatus, detail, sizeof(detail));
         char why[64] = "";
         if (g_isHls) snprintf(why, sizeof(why), "%s", hls_unsupported_reason());
         trace_mark("play_open fail stage=open rc=%d hls=%d hst=%d hst2=%d why=%s dbg=%s",
@@ -1464,6 +1467,7 @@ void player_pause(int paused) {
     pipe_leave();
 }
 int  player_is_paused(void)   { return !player_opening() && g_paused; }
+int  player_last_http_status(void) { return g_lastHttpStatus; }
 int  player_can_seek(void)    {
     return !player_opening() && g_started && g_durSec > 0 &&
            (!g_isHls || hls_can_seek() || hls_can_seek_clamped());

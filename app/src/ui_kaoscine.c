@@ -361,6 +361,17 @@ static char g_playTitle[200];
 static int g_libSel = 0, g_libScroll = 0;
 static int g_playFromLibrary = 0;
 static int g_nextPrompt = 0;
+static int g_refreshBatch = 0;
+static int g_refreshPending = 0;
+static int g_refreshFailed = 0;
+static char g_refreshType[16];
+static char g_refreshStreamId[KC_ID_MAX];
+static char g_refreshContentId[KC_ID_MAX];
+static char g_refreshVideoId[KC_ID_MAX];
+static char g_refreshName[200];
+static char g_refreshPoster[KC_URL_MAX];
+static int g_refreshReady = 0;
+static KcAction g_refreshAction;
 static char g_pendingSeriesId[KC_ID_MAX];
 static char g_pendingSeriesName[200];
 static char g_pendingSeriesPoster[KC_URL_MAX];
@@ -622,6 +633,54 @@ void kc_ui_note_play(const char *title) { kc_set_play_title(title); }
 
 
 
+static void kc_clear_stream_refresh(void) {
+    g_refreshBatch = 0;
+    g_refreshPending = 0;
+    g_refreshFailed = 0;
+    g_refreshReady = 0;
+    g_refreshType[0] = '\0';
+    g_refreshStreamId[0] = '\0';
+    g_refreshContentId[0] = '\0';
+    g_refreshVideoId[0] = '\0';
+    g_refreshName[0] = '\0';
+    g_refreshPoster[0] = '\0';
+    memset(&g_refreshAction, 0, sizeof(g_refreshAction));
+}
+
+void kc_ui_clear_stream_refresh(void) { kc_clear_stream_refresh(); }
+int kc_ui_stream_refresh_pending(void) { return g_refreshPending ? 1 : 0; }
+int kc_ui_stream_refresh_failed(void) { return g_refreshFailed ? 1 : 0; }
+
+int kc_ui_take_refreshed_play(KcAction *act) {
+    if (!act || !g_refreshReady) return 0;
+    *act = g_refreshAction;
+    kc_clear_stream_refresh();
+    return 1;
+}
+
+int kc_ui_start_stream_refresh(const char *contentType, const char *streamId,
+                               const char *contentId, const char *contentName,
+                               const char *poster, const char *videoId) {
+    int idxs[KC_MAX_ADDONS];
+    int n;
+    const char *type = (contentType && contentType[0]) ? contentType : "tv";
+    if (!streamId || !streamId[0]) return 0;
+    kc_clear_stream_refresh();
+    snprintf(g_refreshType, sizeof(g_refreshType), "%s", type);
+    snprintf(g_refreshStreamId, sizeof(g_refreshStreamId), "%s", streamId);
+    snprintf(g_refreshContentId, sizeof(g_refreshContentId), "%s", contentId ? contentId : "");
+    snprintf(g_refreshVideoId, sizeof(g_refreshVideoId), "%s", videoId ? videoId : "");
+    snprintf(g_refreshName, sizeof(g_refreshName), "%s", contentName ? contentName : "");
+    snprintf(g_refreshPoster, sizeof(g_refreshPoster), "%s", poster ? poster : "");
+    n = kc_addons_stream_capable(type, streamId, idxs, KC_MAX_ADDONS);
+    if (n <= 0) { g_refreshFailed = 1; return 0; }
+    g_refreshBatch = kc_request_streams(type, streamId, idxs, n);
+    g_refreshPending = (g_refreshBatch > 0) ? 1 : 0;
+    g_refreshFailed = g_refreshPending ? 0 : 1;
+    trace_mark("kc refresh stream req type=%s id=%s n=%d batch=%d", type, streamId, n, g_refreshBatch);
+    return g_refreshPending;
+}
+
 static void kc_open_streams(const char *id, const char *label, uint64_t nowUs) {
     int idxs[KC_MAX_ADDONS];
     int n = 0;
@@ -635,6 +694,7 @@ static void kc_open_streams(const char *id, const char *label, uint64_t nowUs) {
     g_streamErr[0] = '\0';
     g_streamBatch = 0;
     g_streamLoading = 0;
+    kc_clear_stream_refresh();
     snprintf(g_streamLabel, sizeof(g_streamLabel), "%s", label ? label : "");
     snprintf(g_streamId, sizeof(g_streamId), "%s", id ? id : "");
     snprintf(g_streamContentId, sizeof(g_streamContentId), "%s", g_detail.meta.id[0] ? g_detail.meta.id : g_pendingSeriesId);
@@ -2495,6 +2555,47 @@ void kc_ui_tick(uint64_t nowUs) {
                     if (g_streamFailed > 0) snprintf(g_streamErr, sizeof(g_streamErr), "Falha ao buscar streams (addon offline?)");
                     else snprintf(g_streamErr, sizeof(g_streamErr), "Nenhum link direto disponivel (torrents/P2P sao ignorados)");
                 }
+            }
+            if (rep.body) free(rep.body);
+        } else if (rep.kind == KC_REQ_STREAMS && g_refreshBatch > 0 && rep.batch == g_refreshBatch) {
+            if (rep.ok && rep.body && !g_refreshReady) {
+                int cnt = 0, ign = 0;
+                if (kc_streams_parse((const char *)rep.body, rep.len, rep.addonIdx, g_streamTmp, KC_MAX_STREAMS, &cnt, &ign) == 0) {
+                    int i;
+                    for (i = 0; i < cnt; i++) {
+                        const kc_stream_t *st = &g_streamTmp[i];
+                        char spec[KC_SPEC_MAX]; const char *q; size_t n; int ishls;
+                        if (!st->url[0]) continue;
+                        spec[0] = '\0';
+                        snprintf(spec, sizeof(spec), "%s", st->url);
+                        if (st->headers[0]) snprintf(spec + strlen(spec), sizeof(spec) - strlen(spec), "|%s", st->headers);
+                        q = strchr(st->url, '?'); n = q ? (size_t)(q - st->url) : strlen(st->url);
+                        ishls = (n >= 5 && strncmp(st->url + n - 5, ".m3u8", 5) == 0) || (n >= 4 && strncmp(st->url + n - 4, ".m3u", 4) == 0);
+                        if (ishls && !strstr(spec, "|Type=") && !strstr(spec, "&Type=") && !strstr(spec, "|type=") && !strstr(spec, "&type="))
+                            snprintf(spec + strlen(spec), sizeof(spec) - strlen(spec), "|Type=hls");
+                        memset(&g_refreshAction, 0, sizeof(g_refreshAction));
+                        g_refreshAction.kind = KC_ACT_PLAY_CINEMA;
+                        snprintf(g_refreshAction.spec, sizeof(g_refreshAction.spec), "%s", spec);
+                        snprintf(g_refreshAction.title, sizeof(g_refreshAction.title), "%s", g_refreshName[0] ? g_refreshName : "Reproduzindo");
+                        snprintf(g_refreshAction.contentType, sizeof(g_refreshAction.contentType), "%s", g_refreshType[0] ? g_refreshType : "tv");
+                        snprintf(g_refreshAction.contentId, sizeof(g_refreshAction.contentId), "%s", g_refreshContentId);
+                        snprintf(g_refreshAction.videoId, sizeof(g_refreshAction.videoId), "%s", g_refreshVideoId);
+                        snprintf(g_refreshAction.contentName, sizeof(g_refreshAction.contentName), "%s", g_refreshName);
+                        snprintf(g_refreshAction.poster, sizeof(g_refreshAction.poster), "%s", g_refreshPoster);
+                        g_refreshReady = 1;
+                        g_refreshPending = 0;
+                        trace_mark("kc refresh stream ready id=%s vid=%s", g_refreshContentId, g_refreshVideoId);
+                        break;
+                    }
+                } else {
+                    g_refreshFailed = 1;
+                }
+            } else if (!rep.ok) {
+                g_refreshFailed = 1;
+            }
+            if (rep.last && !g_refreshReady) {
+                g_refreshPending = 0;
+                g_refreshFailed = 1;
             }
             if (rep.body) free(rep.body);
         } else if (rep.kind == KC_REQ_SEARCH && g_searchBatch > 0 && rep.batch == g_searchBatch) {

@@ -58,6 +58,14 @@ void kc_ui_clear_next_prompt(void);
 void kc_ui_next_prompt_draw(Gfx *g);
 int  kc_ui_next_prompt_input(uint32_t pressed);
 
+int  kc_ui_start_stream_refresh(const char *contentType, const char *streamId,
+                                const char *contentId, const char *contentName,
+                                const char *poster, const char *videoId);
+int  kc_ui_take_refreshed_play(KcAction *act);
+int  kc_ui_stream_refresh_pending(void);
+int  kc_ui_stream_refresh_failed(void);
+void kc_ui_clear_stream_refresh(void);
+
 enum {
     KC_CHOOSE_NONE = 0,
     KC_CHOOSE_CINEMA,
