@@ -884,8 +884,8 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
         // Location may be relative ("/path", "seg.ts", "?x=1"); parse_url only
         // takes absolute http(s) URLs, so resolve it against the URL that
         // answered (RFC 7231 7.1.2) instead of failing the next hop.
-        if (rc == 1 && loc[0]) {
-            hlspl_resolve_ref(cur, loc, c->redirect, sizeof(c->redirect));
+        if (rc == 1 && locbuf[0]) {
+            hlspl_resolve_ref(cur, locbuf, c->redirect, sizeof(c->redirect));
             snprintf(cur, 4096, "%s", c->redirect);
             c->kaAlive = 0; continue;
         }
@@ -924,7 +924,7 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
             urlopt_set_page_headers_enabled(0);
             leadLen = 0; clen = -1; chunked = 0;
             int clean_status = 0;
-            int clean_rc = do_request(c, 0, &clean_status, loc, sizeof(loc),
+            int clean_rc = do_request(c, 0, &clean_status, locbuf, 4096,
                                       lead, &leadLen, &clen, &chunked);
             if (clean_rc == 0 && (clean_status == 200 || clean_status == 206)) {
                 status = clean_status;
