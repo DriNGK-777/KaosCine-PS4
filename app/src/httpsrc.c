@@ -2,6 +2,7 @@
 #include "urlopt.h"
 #include "tls.h"
 #include "hls_parse.h"
+#include "trace.h"
 
 #include "watchdog.h"   // see aseg.c: bounded slow I/O must not look like a freeze
 
@@ -625,7 +626,10 @@ int httpsrc_open(const char *url) {
             conn_close();
             rrc = request_from_ex(0, &status, &total, loc, sizeof(loc), 0);
         }
-        if (rrc != 0) return g_abort ? HTTPSRC_ABORTED : -3;   // an aborted socket, not a dead origin
+        if (rrc != 0) {
+            trace_mark("httpsrc req fail rc=%d host=%s tls=%d hop=%d reuse=%d abort=%d", rrc, g_host, g_tlsmode, hop, reuse, g_abort);
+            return g_abort ? HTTPSRC_ABORTED : -3;   // an aborted socket, not a dead origin
+        }
 
         if (status >= 300 && status < 400 && loc[0]) {
             // Location may be relative ("/path", "other.mp4", "?x=1"), which
@@ -639,6 +643,7 @@ int httpsrc_open(const char *url) {
         if (status != 200 && status != 206) {
             g_lastHttpStatus = status;
             snprintf(g_dbg, sizeof(g_dbg), "http %d (%s)", status, g_host);
+            trace_mark("httpsrc http status=%d host=%s tls=%d hop=%d", status, g_host, g_tlsmode, hop);
             conn_close(); return -4;
         }
         g_total = (total > 0) ? (uint64_t)total : 0;
@@ -647,7 +652,7 @@ int httpsrc_open(const char *url) {
                  (unsigned long long)g_total, status);
         opened = 1;
     }
-    if (!opened) { snprintf(g_dbg, sizeof(g_dbg), "too many redirects"); return -5; }
+    if (!opened) { snprintf(g_dbg, sizeof(g_dbg), "too many redirects"); trace_mark("httpsrc too many redirects host=%s", g_host); return -5; }
     // Keep an abort raised during the open instead of clearing it here (which
     // silently let a superseded open run on): fail now, before any thread starts.
     if (g_abort) { snprintf(g_dbg, sizeof(g_dbg), "aborted"); conn_close(); return HTTPSRC_ABORTED; }

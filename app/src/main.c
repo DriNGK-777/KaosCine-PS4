@@ -1084,6 +1084,10 @@ int main(void) {
     char cinemaPoster[KC_URL_MAX] = "";
     int cinemaResumeWanted = 0;
     double cinemaResumeSec = 0.0;
+    int cinemaReturnToDetails = 0;
+    int cinemaNextPrompt = 0;
+    char cinemaNextVideoId[KC_ID_MAX] = "";
+    char cinemaNextLabel[220] = "";
     const int MAX_RECONNECT = 30;     // ~give up after this many attempts
     uint64_t noUserSince = 0;         // first time we saw NO valid signed-in user (debounce)
     uint64_t scrubStart = 0, scrubStep = 0;   // continuous-scrub timing
@@ -1191,6 +1195,23 @@ int main(void) {
             }
         }
 
+        if (!player_started() && !player_error_message()[0] && appMode == MODE_CINEMA && playbackOrigin == PLAYBACK_CINEMA && cinemaNextPrompt && kc_ui_has_next_prompt()) {
+            int np = kc_ui_next_prompt_input(pressed);
+            if (np == 1) {
+                pressed = 0;
+                kc_ui_open_next_episode_streams(now);
+                cinemaNextPrompt = 0;
+            } else if (np == -1) {
+                pressed = 0;
+                cinemaNextPrompt = 0;
+                if (cinemaReturnToDetails && cinemaContentId[0]) {
+                    kc_ui_open_series_details_by_id(cinemaContentId, cinemaContentName, cinemaPoster, cinemaVideoId, now);
+                }
+            } else if (pressed) {
+                pressed = 0;
+            }
+        }
+
         if (appMode == MODE_CHOOSE && !player_started()) {
             int c = kc_choose_input(pressed); pressed = 0;
             if (c == KC_CHOOSE_CINEMA) { appMode = MODE_CINEMA; kc_ui_enter(); }
@@ -1218,28 +1239,43 @@ int main(void) {
                     if (sd > 0) kc_lib_save_progress(cinemaContentType, cinemaContentId, cinemaVideoId,
                                                     cinemaContentName, cinemaPoster, cinemaSpec, (int)sc, (int)sd);
                 }
-                snprintf(cinemaSpec, sizeof(cinemaSpec), "%s", act.spec);
-                snprintf(cinemaContentId, sizeof(cinemaContentId), "%s", act.contentId);
-                snprintf(cinemaVideoId, sizeof(cinemaVideoId), "%s", act.videoId);
-                snprintf(cinemaContentType, sizeof(cinemaContentType), "%s", act.contentType[0] ? act.contentType : "movie");
-                snprintf(cinemaContentName, sizeof(cinemaContentName), "%s", act.contentName[0] ? act.contentName : act.title);
-                snprintf(cinemaPoster, sizeof(cinemaPoster), "%s", act.poster);
-                cinemaResumeWanted = (act.resumeSec > 10.0) ? 1 : 0;
-                cinemaResumeSec = act.resumeSec;
-                kc_ui_note_play(act.title);
-                player_clear_error();
-                playbackOrigin = PLAYBACK_CINEMA; everDrew = 0; reconnecting = 0; reconnects = 0;
-                resumePending = 1; resumeDeadline = now + 10000000ULL;
-                snprintf(lastUrl, sizeof(lastUrl), "kc:%s:%s", cinemaContentId, cinemaVideoId[0] ? cinemaVideoId : "-");
-                lastResumeSave = 0;
-                player_play_async(act.spec); hudUntil = now + 5000000ULL;
+                if (strcmp(act.contentType, "series_next") == 0) {
+                    kc_ui_open_next_episode_streams(now);
+                } else {
+                    snprintf(cinemaSpec, sizeof(cinemaSpec), "%s", act.spec);
+                    snprintf(cinemaContentId, sizeof(cinemaContentId), "%s", act.contentId);
+                    snprintf(cinemaVideoId, sizeof(cinemaVideoId), "%s", act.videoId);
+                    snprintf(cinemaContentType, sizeof(cinemaContentType), "%s", act.contentType[0] ? act.contentType : "movie");
+                    snprintf(cinemaContentName, sizeof(cinemaContentName), "%s", act.contentName[0] ? act.contentName : act.title);
+                    snprintf(cinemaPoster, sizeof(cinemaPoster), "%s", act.poster);
+                    cinemaResumeWanted = (act.resumeSec > 10.0) ? 1 : 0;
+                    cinemaResumeSec = act.resumeSec;
+                    cinemaReturnToDetails = act.returnToDetails ? 1 : 0;
+                    cinemaNextPrompt = 0; cinemaNextVideoId[0] = '\0'; cinemaNextLabel[0] = '\0';
+                    kc_ui_prepare_series_playback(act.returnToDetails);
+                    kc_ui_note_play(act.title);
+                    player_clear_error();
+                    playbackOrigin = PLAYBACK_CINEMA; everDrew = 0; reconnecting = 0; reconnects = 0;
+                    resumePending = 1; resumeDeadline = now + 10000000ULL;
+                    snprintf(lastUrl, sizeof(lastUrl), "kc:%s:%s", cinemaContentId, cinemaVideoId[0] ? cinemaVideoId : "-");
+                    lastResumeSave = 0;
+                    player_play_async(act.spec); hudUntil = now + 5000000ULL;
+                }
             } else if (act.kind == KC_ACT_PLAY_IPTV) {
                 char curl[1024];
                 if (httpd_chan_get(act.chan, NULL, 0, curl, sizeof(curl))) {
                     httpd_chan_set_current(act.chan); playbackOrigin = PLAYBACK_IPTV; guideOpen = 0;
                     player_play_async(curl); everDrew = 0; reconnecting = 0; reconnects = 0; hudUntil = now + 5000000ULL;
                 }
-            } else if (act.kind == KC_ACT_TO_CHOOSE) { appMode = MODE_CHOOSE; kc_choose_reset(); }
+            } else if (act.kind == KC_ACT_TO_CHOOSE) {
+                if (strcmp(act.contentType, "series_details") == 0) {
+                    appMode = MODE_CINEMA;
+                    kc_ui_enter();
+                    kc_ui_open_series_details_by_id(act.contentId, act.contentName, act.poster, act.videoId, now);
+                } else {
+                    appMode = MODE_CHOOSE; kc_choose_reset();
+                }
+            }
             else if (act.kind == KC_ACT_TO_CAST) appMode = MODE_CAST;
             else if (act.kind == KC_ACT_EXIT) {
                 if (player_started() && playbackOrigin == PLAYBACK_CINEMA && cinemaContentId[0] && cinemaSpec[0]) {
@@ -1518,6 +1554,9 @@ int main(void) {
                 player_stop();
                 guideOpen = 0;
                 everDrew = 0; reconnecting = 0; reconnects = 0;
+                if (playbackOrigin == PLAYBACK_CINEMA && cinemaReturnToDetails && strcmp(cinemaContentType, "series") == 0 && cinemaContentId[0]) {
+                    kc_ui_open_series_details_by_id(cinemaContentId, cinemaContentName, cinemaPoster, cinemaVideoId, now);
+                }
             }
             if (pressed & ORBIS_PAD_BUTTON_L3) cycle_subtitles();
             if (pressed & ORBIS_PAD_BUTTON_R3) cycle_audio();
@@ -1637,8 +1676,24 @@ int main(void) {
                 snprintf(reconnectSpec, sizeof(reconnectSpec), "%s", player_current_spec());
                 reconnecting = 1; reconnects = 0; reconnectAt = now + 800000ULL;
             } else {
+                int endedSeries = (playbackOrigin == PLAYBACK_CINEMA && strcmp(cinemaContentType, "series") == 0);
+                char nextId[KC_ID_MAX]; char nextLabel[220]; nextId[0] = '\0'; nextLabel[0] = '\0';
+                int hasNext = 0;
+                if (endedSeries && cinemaContentId[0] && cinemaVideoId[0]) {
+                    hasNext = kc_ui_series_next(cinemaContentId, cinemaVideoId, nextId, (int)sizeof(nextId), nextLabel, (int)sizeof(nextLabel));
+                }
                 player_stop();
                 everDrew = 0;
+                if (endedSeries && hasNext) {
+                    kc_ui_set_next_prompt(cinemaContentId, cinemaContentName, cinemaPoster, nextId, nextLabel);
+                    cinemaNextPrompt = 1;
+                    snprintf(cinemaNextVideoId, sizeof(cinemaNextVideoId), "%s", nextId);
+                    snprintf(cinemaNextLabel, sizeof(cinemaNextLabel), "%s", nextLabel);
+                    snprintf(cinemaVideoId, sizeof(cinemaVideoId), "%s", nextId);
+                    notify("Episodio terminou: X para proximo");
+                } else if (playbackOrigin == PLAYBACK_CINEMA && cinemaReturnToDetails && strcmp(cinemaContentType, "series") == 0 && cinemaContentId[0]) {
+                    kc_ui_open_series_details_by_id(cinemaContentId, cinemaContentName, cinemaPoster, cinemaVideoId, now);
+                }
             }
         }
         // Reconnect driver: retry the same live spec with capped exponential backoff
@@ -1795,6 +1850,9 @@ int main(void) {
         if (g_menuOpen && player_started()) {
             draw_options_menu(&g, statsOn);
             player_request_bar_clear();   // the panel can overlap a letterbox bar
+        }
+        if (!player_started() && !player_error_message()[0] && appMode == MODE_CINEMA && playbackOrigin == PLAYBACK_CINEMA && cinemaNextPrompt && kc_ui_has_next_prompt()) {
+            kc_ui_next_prompt_draw(&g);
         }
         if (!player_started() && player_error_message()[0]) draw_error_card(&g, appMode == MODE_CINEMA && playbackOrigin != PLAYBACK_CAST);
 

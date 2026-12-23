@@ -30,6 +30,7 @@ typedef struct {
     char contentName[160];
     char poster[KC_URL_MAX];
     double resumeSec;
+    int  returnToDetails; /* series launched from library: back goes to details */
 } KcAction;
 
 void kc_ui_init(void);
@@ -42,6 +43,20 @@ void kc_ui_draw(Gfx *g, uint64_t nowUs);
 void kc_hud_draw(Gfx *g, int origin, uint64_t nowUs);
 void kc_connecting_draw(Gfx *g, const char *status, uint64_t nowUs);
 void kc_ui_note_play(const char *title);
+void kc_ui_prepare_series_playback(int fromLibrary);
+void kc_ui_open_series_details_by_id(const char *id, const char *name, const char *poster,
+                                     const char *videoId, uint64_t nowUs);
+int  kc_ui_series_next(const char *contentId, const char *videoId,
+                       char *nextVideoId, int nextVideoIdSz,
+                       char *label, int labelSz);
+void kc_ui_set_next_prompt(const char *seriesId, const char *name, const char *poster,
+                           const char *nextVideoId, const char *label);
+int  kc_ui_pending_next(KcAction *act);
+void kc_ui_open_next_episode_streams(uint64_t nowUs);
+int  kc_ui_has_next_prompt(void);
+void kc_ui_clear_next_prompt(void);
+void kc_ui_next_prompt_draw(Gfx *g);
+int  kc_ui_next_prompt_input(uint32_t pressed);
 
 enum {
     KC_CHOOSE_NONE = 0,

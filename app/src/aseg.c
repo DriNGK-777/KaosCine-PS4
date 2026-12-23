@@ -3,6 +3,7 @@
 #include "urlopt.h"
 #include "native_http.h"
 #include "hls_parse.h"
+#include "trace.h"
 
 // main.c: pet the freeze watchdog during a legitimately-progressing blocking op.
 // Safe here because every fetch is bounded by its channel's budget, so this can
@@ -896,6 +897,8 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
             c->d.badPathLen = (int)strlen(c->path);
             snprintf(c->d.badPath, sizeof(c->d.badPath), "%s", c->path);
             if (c->stream) g_diagCh = c;
+            trace_mark("aseg http status=%d host=%s tls=%d hop=%d ch=%d reuse=%d stream=%d",
+                       status, c->host, c->tlsmode, hop, (int)(c - g_ch), reuse, c->stream ? 1 : 0);
             conn_close(c); c->kaAlive = 0;
             // Retry an HTTPS 401/403 once through the native PS4 HTTP/TLS stack. A
             // successful retry pins only this host to SceHttp; all other origins
@@ -909,8 +912,10 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
                     c->d.lastStatus = native_status;
                     c->okStatus = native_status; c->crStart = -1; c->okNative = 1;
                     snprintf(c->d.lastLine, sizeof(c->d.lastLine), "native HTTP");
+                    trace_mark("aseg native retry ok status=%d host=%s ch=%d", native_status, c->host, (int)(c - g_ch));
                     return 0;
                 }
+                trace_mark("aseg native retry fail status=%d rc=%d host=%s ch=%d", native_status, native_rc, c->host, (int)(c - g_ch));
                 if (*outBuf) { free(*outBuf); *outBuf = NULL; *outLen = 0; }
             }
             return -4;

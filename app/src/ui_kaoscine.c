@@ -359,6 +359,14 @@ static char g_streamErr[160], g_streamLabel[200], g_streamId[KC_ID_MAX], g_strea
 static char g_streamContentId[KC_ID_MAX], g_streamVideoId[KC_ID_MAX], g_streamPoster[KC_URL_MAX];
 static char g_playTitle[200];
 static int g_libSel = 0, g_libScroll = 0;
+static int g_playFromLibrary = 0;
+static int g_nextPrompt = 0;
+static char g_pendingSeriesId[KC_ID_MAX];
+static char g_pendingSeriesName[200];
+static char g_pendingSeriesPoster[KC_URL_MAX];
+static char g_pendingVideoId[KC_ID_MAX];
+static char g_nextVideoId[KC_ID_MAX];
+static char g_nextLabel[220];
 
 
 static const char *TAB_NAMES[KC_TAB_COUNT] = {
@@ -494,6 +502,8 @@ static void kc_catalog_enter(KcTab tab, uint64_t nowUs) {
     kc_grid_reset();
     if (g_c.nrefs > 0) {
         kc_load_catalog(nowUs);
+    } else if (tab == KC_TAB_LIVE) {
+        snprintf(g_c.err, sizeof(g_c.err), "Nenhum addon com TV/canais. Adicione um addon na aba Addons.");
     }
 }
 
@@ -557,95 +567,12 @@ static void kc_tab_enter(KcTab tab) {
 }
 
 
-static void kc_live_start_free(uint64_t nowUs) {
-    int rc = httpd_freetv_start("");
-    if (rc == 0) kc_toast("Carregando canais gratis...", nowUs);
-    else if (rc == 1) kc_toast("Lista ja carregando", nowUs);
-    else kc_toast("Sem rede: nao da para carregar canais gratis", nowUs);
-}
-
 static void kc_input_live(uint32_t pressed, uint64_t nowUs, KcAction *act) {
-    int rc = httpd_chan_rail_count();
-    if (rc < 0) rc = 0;
-
-    if (!g_c.tvInChannels) {
-        if (pressed & ORBIS_PAD_BUTTON_LEFT) {
-            if (g_c.tvRailSel <= 0) { g_c.focus = 1; g_c.sideSel = (int)g_c.tab; }
-            else { g_c.tvRailSel--; httpd_chan_rail_select(g_c.tvRailSel); g_c.tvSel = 0; g_c.tvScroll = 0; }
-            return;
-        }
-        if (pressed & ORBIS_PAD_BUTTON_RIGHT) {
-            if (rc > 0) { g_c.tvRailSel = (g_c.tvRailSel + 1) % rc; httpd_chan_rail_select(g_c.tvRailSel); g_c.tvSel = 0; g_c.tvScroll = 0; }
-            return;
-        }
-        if ((pressed & ORBIS_PAD_BUTTON_L2) || (pressed & ORBIS_PAD_BUTTON_R2)) {
-            if (rc > 0) {
-                int dir = (pressed & ORBIS_PAD_BUTTON_R2) ? 1 : -1;
-                g_c.tvRailSel = (g_c.tvRailSel + dir + rc) % rc;
-                httpd_chan_rail_select(g_c.tvRailSel);
-                g_c.tvSel = 0; g_c.tvScroll = 0;
-            }
-            return;
-        }
-        if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
-            kc_live_start_free(nowUs);
-            return;
-        }
-        if ((pressed & ORBIS_PAD_BUTTON_CROSS) || (pressed & ORBIS_PAD_BUTTON_DOWN)) {
-            if (httpd_chan_count() == 0) { kc_live_start_free(nowUs); return; }
-            g_c.tvInChannels = 1;
-            kc_tv_clamp_scroll();
-            return;
-        }
-        return;
-    }
-
-    /* channel list */
-    if ((pressed & ORBIS_PAD_BUTTON_L2) || (pressed & ORBIS_PAD_BUTTON_R2)) {
-        if (rc > 0) {
-            int dir = (pressed & ORBIS_PAD_BUTTON_R2) ? 1 : -1;
-            g_c.tvRailSel = (g_c.tvRailSel + dir + rc) % rc;
-            httpd_chan_rail_select(g_c.tvRailSel);
-            g_c.tvSel = 0; g_c.tvScroll = 0;
-        }
-        return;
-    }
-    if (pressed & ORBIS_PAD_BUTTON_UP) {
-        int n = httpd_chan_filter_count();
-        if (n > 0) {
-            if (g_c.tvSel == 0) { g_c.tvInChannels = 0; return; }
-            g_c.tvSel--; kc_tv_clamp_scroll();
-        } else {
-            g_c.tvInChannels = 0;
-        }
-        return;
-    }
-    if (pressed & ORBIS_PAD_BUTTON_DOWN) {
-        int n = httpd_chan_filter_count();
-        if (n > 0) { g_c.tvSel = (g_c.tvSel + 1) % n; kc_tv_clamp_scroll(); }
-        return;
-    }
+    /* Legacy free-IPTV path disabled. TV works only via addon catalogs/streams. */
+    (void)nowUs; (void)act;
     if (pressed & ORBIS_PAD_BUTTON_LEFT) {
-        g_c.focus = 1; g_c.sideSel = (int)g_c.tab;
-        return;
-    }
-    if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
-        int abs = httpd_chan_filter_abs(g_c.tvSel);
-        if (abs >= 0) {
-            httpd_chan_toggle_fav(abs);
-            kc_toast(httpd_chan_is_fav(abs) ? "Adicionado aos favoritos" : "Removido dos favoritos", nowUs);
-        } else if (httpd_chan_count() == 0) {
-            kc_live_start_free(nowUs);
-        }
-        return;
-    }
-    if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-        int abs = httpd_chan_filter_abs(g_c.tvSel);
-        if (abs >= 0) {
-            act->kind = KC_ACT_PLAY_IPTV;
-            act->chan = abs;
-        }
-        return;
+        g_c.focus = 1;
+        g_c.sideSel = (int)g_c.tab;
     }
 }
 
@@ -693,6 +620,8 @@ static void kc_set_play_title(const char *title) {
 
 void kc_ui_note_play(const char *title) { kc_set_play_title(title); }
 
+
+
 static void kc_open_streams(const char *id, const char *label, uint64_t nowUs) {
     int idxs[KC_MAX_ADDONS];
     int n = 0;
@@ -708,10 +637,11 @@ static void kc_open_streams(const char *id, const char *label, uint64_t nowUs) {
     g_streamLoading = 0;
     snprintf(g_streamLabel, sizeof(g_streamLabel), "%s", label ? label : "");
     snprintf(g_streamId, sizeof(g_streamId), "%s", id ? id : "");
-    snprintf(g_streamContentId, sizeof(g_streamContentId), "%s", g_detail.meta.id);
-    snprintf(g_streamVideoId, sizeof(g_streamVideoId), "%s", (strcmp(g_detail.meta.type, "series") == 0) ? (id ? id : "") : "");
-    snprintf(g_streamPoster, sizeof(g_streamPoster), "%s", g_detail.meta.poster);
+    snprintf(g_streamContentId, sizeof(g_streamContentId), "%s", g_detail.meta.id[0] ? g_detail.meta.id : g_pendingSeriesId);
+    snprintf(g_streamVideoId, sizeof(g_streamVideoId), "%s", (strcmp(g_detail.meta.type, "series") == 0 || g_c.tab == KC_TAB_SERIES || g_pendingSeriesId[0]) ? (id ? id : "") : "");
+    snprintf(g_streamPoster, sizeof(g_streamPoster), "%s", g_detail.meta.poster[0] ? g_detail.meta.poster : g_pendingSeriesPoster);
     if (g_detail.meta.type[0]) snprintf(g_streamType, sizeof(g_streamType), "%s", g_detail.meta.type);
+    else if (g_pendingSeriesId[0]) snprintf(g_streamType, sizeof(g_streamType), "series");
     else if (g_c.tab == KC_TAB_LIVE) snprintf(g_streamType, sizeof(g_streamType), "tv");
     else snprintf(g_streamType, sizeof(g_streamType), "%s", (g_c.tab == KC_TAB_SERIES) ? "series" : "movie");
     n = kc_addons_stream_capable(g_streamType, g_streamId, idxs, KC_MAX_ADDONS);
@@ -723,6 +653,28 @@ static void kc_open_streams(const char *id, const char *label, uint64_t nowUs) {
     g_streamBatch = kc_request_streams(g_streamType, g_streamId, idxs, n);
     g_streamLoading = (g_streamBatch > 0);
     if (g_streamBatch <= 0) snprintf(g_streamErr, sizeof(g_streamErr), "Addon offline ou sem manifest");
+}
+
+void kc_ui_open_next_episode_streams(uint64_t nowUs) {
+    kc_meta_t m;
+    char vid[KC_ID_MAX];
+    char label[220];
+    if (!g_nextVideoId[0]) return;
+    snprintf(vid, sizeof(vid), "%s", g_nextVideoId);
+    snprintf(label, sizeof(label), "%s", g_nextLabel[0] ? g_nextLabel : "Proximo episodio");
+    if (strcmp(g_detail.meta.type, "series") != 0 || strcmp(g_detail.meta.id, g_pendingSeriesId) != 0) {
+        memset(&m, 0, sizeof(m));
+        snprintf(m.type, sizeof(m.type), "series");
+        snprintf(m.id, sizeof(m.id), "%s", g_pendingSeriesId);
+        snprintf(m.name, sizeof(m.name), "%s", g_pendingSeriesName[0] ? g_pendingSeriesName : g_pendingSeriesId);
+        snprintf(m.poster, sizeof(m.poster), "%s", g_pendingSeriesPoster);
+        memset(&g_detail, 0, sizeof(g_detail));
+        g_detail.meta = m;
+        g_nseasons = 0; g_season = 0; g_epSel = 0; g_epScroll = 0;
+    }
+    snprintf(g_pendingVideoId, sizeof(g_pendingVideoId), "%s", vid);
+    g_nextPrompt = 0;
+    kc_open_streams(vid, label, nowUs);
 }
 
 static void kc_ui_open_details(const kc_meta_t *m, uint64_t nowUs) {
@@ -984,13 +936,13 @@ static void kc_input_streams(uint32_t pressed, uint64_t nowUs, KcAction *act) {
         snprintf(act->contentType, sizeof(act->contentType), "%s", g_streamType);
         snprintf(act->contentId, sizeof(act->contentId), "%s", g_streamContentId[0] ? g_streamContentId : g_detail.meta.id);
         snprintf(act->videoId, sizeof(act->videoId), "%s", g_streamVideoId);
-        snprintf(act->contentName, sizeof(act->contentName), "%s", act->title);
+        snprintf(act->contentName, sizeof(act->contentName), "%s", g_detail.meta.name[0] ? g_detail.meta.name : act->title);
         snprintf(act->poster, sizeof(act->poster), "%s", g_streamPoster);
-        /* remember chosen source for this title (so user can switch later, but resume keeps it) */
         kc_lib_save_progress(act->contentType, act->contentId, act->videoId, act->contentName, act->poster, act->spec, 0, 0);
         saved = kc_lib_find(act->contentType, act->contentId, act->videoId);
         act->resumeSec = (saved && saved->posSec > 10) ? (double)saved->posSec : 0.0;
-        trace_mark("kc play type=%s id=%s vid=%s hls=%d hdr=%d", act->contentType, act->contentId, act->videoId, ishls, st->headers[0]?1:0);
+        act->returnToDetails = (strcmp(act->contentType, "series") == 0 && g_playFromLibrary) ? 1 : 0;
+        trace_mark("kc play type=%s id=%s vid=%s hls=%d hdr=%d fromLib=%d", act->contentType, act->contentId, act->videoId, ishls, st->headers[0]?1:0, act->returnToDetails);
         return;
     } else {
         return;
@@ -1265,6 +1217,18 @@ static void kc_input_library(uint32_t pressed, uint64_t nowUs, KcAction *act) {
         const kc_continue_t *e = kc_lib_get(g_libSel);
         if (e) { kc_lib_remove(e->type, e->id, e->videoId); if (g_libSel >= kc_lib_count() && g_libSel > 0) g_libSel--; }
         return;
+    } else if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
+        const kc_continue_t *e = kc_lib_get(g_libSel);
+        if (!e) return;
+        if (strcmp(e->type, "series") == 0) {
+            act->kind = KC_ACT_TO_CHOOSE; /* marker: open series details via main */
+            snprintf(act->contentType, sizeof(act->contentType), "series_details");
+            snprintf(act->contentId, sizeof(act->contentId), "%s", e->id);
+            snprintf(act->videoId, sizeof(act->videoId), "%s", e->videoId);
+            snprintf(act->contentName, sizeof(act->contentName), "%s", e->name);
+            snprintf(act->poster, sizeof(act->poster), "%s", e->poster);
+            return;
+        }
     } else if (pressed & ORBIS_PAD_BUTTON_CROSS) {
         const kc_continue_t *e = kc_lib_get(g_libSel);
         if (!e) return;
@@ -1277,6 +1241,7 @@ static void kc_input_library(uint32_t pressed, uint64_t nowUs, KcAction *act) {
         snprintf(act->contentName, sizeof(act->contentName), "%s", e->name);
         snprintf(act->poster, sizeof(act->poster), "%s", e->poster);
         act->resumeSec = (e->posSec > 10) ? (double)e->posSec : 0.0;
+        act->returnToDetails = (strcmp(e->type, "series") == 0) ? 1 : 0;
         return;
     } else {
         return;
@@ -1364,20 +1329,19 @@ static void draw_hints(Gfx *g) {
     } else if (g_c.tab == KC_TAB_LIVE && g_c.nrefs > 0) {
         h[n].b = UI_CROSS;      h[n++].label = "Detalhes";
         h[n].b = UI_SQUARE;     h[n++].label = "Catalogo";
-        h[n].b = UI_TRIANGLE;   h[n++].label = "Buscar";
+        h[n].b = UI_TRIANGLE;   h[n++].label = "Prox. pagina";
         h[n].b = UI_CIRCLE;     h[n++].label = "Voltar";
         h[n].b = UI_L1;         h[n++].label = "Aba";
         h[n].b = UI_R1;         h[n++].label = "Aba";
-    } else if (g_c.tab == KC_TAB_LIVE && !g_c.tvInChannels) {
-        h[n].b = UI_CROSS;     h[n++].label = "Abrir";
-        h[n].b = UI_SQUARE;    h[n++].label = "Canais gratis";
-        h[n].b = UI_LEFTRIGHT; h[n++].label = "Bouquet";
-        h[n].b = UI_L1;        h[n++].label = "Aba";
-        h[n].b = UI_R1;        h[n++].label = "Aba";
-    } else if (g_c.tab == KC_TAB_LIVE && g_c.tvInChannels) {
-        h[n].b = UI_CROSS;  h[n++].label = "Assistir";
-        h[n].b = UI_SQUARE; h[n++].label = "Favorito";
-        h[n].b = UI_CIRCLE; h[n++].label = "Bouquets";
+    } else if (g_c.tab == KC_TAB_LIVE) {
+        h[n].b = UI_CIRCLE;     h[n++].label = "Voltar";
+        h[n].b = UI_L1;         h[n++].label = "Aba";
+        h[n].b = UI_R1;         h[n++].label = "Aba";
+    } else if (g_c.tab == KC_TAB_LIBRARY) {
+        h[n].b = UI_CROSS;  h[n++].label = "Continuar";
+        h[n].b = UI_SQUARE; h[n++].label = "Detalhes serie";
+        h[n].b = UI_TRIANGLE; h[n++].label = "Remover";
+        h[n].b = UI_CIRCLE; h[n++].label = "Voltar";
         h[n].b = UI_L1;     h[n++].label = "Aba";
         h[n].b = UI_R1;     h[n++].label = "Aba";
     } else if (g_c.tab == KC_TAB_MOVIES || g_c.tab == KC_TAB_SERIES) {
@@ -1468,26 +1432,16 @@ static void kc_draw_live(Gfx *g, uint64_t nowUs) {
     }
     gfx_text(g, 1920 - 56 - 150, y + 10, "L2 R2 bouquet", 2, KC_MUT);
 
-    /* empty state */
-    if (httpd_chan_count() == 0) {
-        int cw = 980, ch = 260;
+    /* no legacy free IPTV. TV is addon-only. */
+    {
+        int cw = 980, ch = 220;
         int cx = x + ((1920 - x - 56) - cw) / 2;
         int cy = 360;
-        char st[160];
-        int busy = 0;
         kc_panel(g, cx, cy, cw, ch, 16, KC_CARD);
         gfx_rect(g, cx, cy, cw, 2, KC_LINE); gfx_rect(g, cx, cy + ch - 2, cw, 2, KC_LINE);
         gfx_rect(g, cx, cy, 2, ch, KC_LINE); gfx_rect(g, cx + cw - 2, cy, 2, ch, KC_LINE);
-        kc_text_center(g, cx + cw / 2, cy + 48, "Nenhum canal carregado", 4, KC_TXT);
-        kc_text_center(g, cx + cw / 2, cy + 118, "Pressione Quadrado para carregar canais gratis", 2, KC_MUT);
-        kc_text_center(g, cx + cw / 2, cy + 148, "(Tunisia, documentarios e desenhos)", 2, KC_MUT);
-        st[0] = '\0';
-        httpd_freetv_status(st, (int)sizeof(st), &busy);
-        if (st[0]) {
-            GfxColor c = busy ? KC_TXT : KC_GOLD;
-            kc_clip(st, (int)sizeof(st), cw - 80, 2);
-            kc_text_center(g, cx + cw / 2, cy + 200, st, 2, c);
-        }
+        kc_text_center(g, cx + cw / 2, cy + 56, "TV ao vivo por addon", 4, KC_TXT);
+        kc_text_center(g, cx + cw / 2, cy + 126, "Adicione um addon com canais/TV na aba Addons", 2, KC_MUT);
         return;
     }
 
@@ -1720,6 +1674,240 @@ static void kc_draw_wrapped(Gfx *g, int x, int y, int maxW, int maxLines, int sc
             p++; /* safety */
         }
     }
+}
+
+static int kc_find_episode_index(const char *videoId) {
+    int i;
+    if (!videoId || !videoId[0]) return -1;
+    for (i = 0; i < g_detail.nvideos; i++) {
+        const kc_video_t *v = &g_detail.videos[i];
+        if (v->id[0] && strcmp(v->id, videoId) == 0) return i;
+    }
+    return -1;
+}
+
+static void kc_focus_episode(const char *videoId) {
+    int idx = kc_find_episode_index(videoId);
+    int i;
+    if (idx < 0 || g_nseasons <= 0) return;
+    for (i = 0; i < g_nseasons; i++) {
+        int eps[KC_MAX_VIDEOS];
+        int n = 0, k;
+        int want = g_seasons[i];
+        if (g_season != i) {
+            int old = g_season;
+            g_season = i;
+            n = kc_season_eps(eps, KC_MAX_VIDEOS);
+            g_season = old;
+        } else {
+            n = kc_season_eps(eps, KC_MAX_VIDEOS);
+        }
+        for (k = 0; k < n; k++) {
+            if (eps[k] == idx) {
+                g_season = i;
+                g_epSel = k;
+                g_epScroll = (k > 3) ? (k - 3) : 0;
+                return;
+            }
+        }
+    }
+}
+
+static int kc_pick_episode_id(int season, int episode, int fallbackIndex,
+                              char *out, int outsz) {
+    int i;
+    if (!out || outsz <= 0) return -1;
+    out[0] = '\0';
+    for (i = 0; i < g_detail.nvideos; i++) {
+        const kc_video_t *v = &g_detail.videos[i];
+        int s = v->season > 0 ? v->season : 1;
+        int e = v->episode > 0 ? v->episode : (i + 1);
+        if (s == season && e == episode) {
+            if (v->id[0]) snprintf(out, outsz, "%s", v->id);
+            else kc_episode_id(g_detail.meta.id, season, episode, out, outsz);
+            return i;
+        }
+    }
+    if (fallbackIndex >= 0 && fallbackIndex < g_detail.nvideos) {
+        const kc_video_t *v = &g_detail.videos[fallbackIndex];
+        int s = v->season > 0 ? v->season : season;
+        int e = v->episode > 0 ? v->episode : episode;
+        if (v->id[0]) snprintf(out, outsz, "%s", v->id);
+        else kc_episode_id(g_detail.meta.id, s, e, out, outsz);
+        return fallbackIndex;
+    }
+    return -1;
+}
+
+static void kc_make_episode_label(const kc_video_t *v, int season, int episode, char *out, int outsz) {
+    int s = (v && v->season > 0) ? v->season : season;
+    int e = (v && v->episode > 0) ? v->episode : episode;
+    const char *name = g_detail.meta.name[0] ? g_detail.meta.name : g_detail.meta.id;
+    if (v && v->title[0])
+        snprintf(out, outsz, "%s  T%dE%d - %s", name, s, e, v->title);
+    else
+        snprintf(out, outsz, "%s  T%dE%d", name, s, e);
+}
+
+static int kc_next_episode_for(const char *videoId, char *nextId, int nextIdSz,
+                               char *label, int labelSz) {
+    int idx = kc_find_episode_index(videoId);
+    int season = 1, episode = 1, nextIdx = -1;
+    const kc_video_t *cur = NULL;
+    const kc_video_t *next = NULL;
+    if (nextId && nextIdSz > 0) nextId[0] = '\0';
+    if (label && labelSz > 0) label[0] = '\0';
+    if (idx < 0 || g_detail.nvideos <= 0) return 0;
+    cur = &g_detail.videos[idx];
+    season = cur->season > 0 ? cur->season : 1;
+    episode = cur->episode > 0 ? cur->episode : (idx + 1);
+    nextIdx = kc_pick_episode_id(season, episode + 1, idx + 1, nextId, nextIdSz);
+    if (nextIdx < 0 || nextIdx == idx) {
+        if (nextId && nextIdSz > 0) nextId[0] = '\0';
+        return 0;
+    }
+    next = &g_detail.videos[nextIdx];
+    if (!nextId || !nextId[0]) return 0;
+    kc_make_episode_label(next,
+                          next->season > 0 ? next->season : season,
+                          next->episode > 0 ? next->episode : (episode + 1),
+                          label, labelSz);
+    return 1;
+}
+
+void kc_ui_prepare_series_playback(int fromLibrary) {
+    g_playFromLibrary = fromLibrary ? 1 : 0;
+    g_nextPrompt = 0;
+    g_nextVideoId[0] = '\0';
+    g_nextLabel[0] = '\0';
+    if (strcmp(g_detail.meta.type, "series") == 0) {
+        snprintf(g_pendingSeriesId, sizeof(g_pendingSeriesId), "%s", g_detail.meta.id);
+        snprintf(g_pendingSeriesName, sizeof(g_pendingSeriesName), "%s", g_detail.meta.name);
+        snprintf(g_pendingSeriesPoster, sizeof(g_pendingSeriesPoster), "%s", g_detail.meta.poster);
+        snprintf(g_pendingVideoId, sizeof(g_pendingVideoId), "%s", g_streamVideoId);
+    } else if (!fromLibrary) {
+        g_pendingSeriesId[0] = '\0';
+        g_pendingSeriesName[0] = '\0';
+        g_pendingSeriesPoster[0] = '\0';
+        g_pendingVideoId[0] = '\0';
+    }
+}
+
+static int kc_guess_next_from_videoid(const char *contentId, const char *videoId,
+                                      char *nextVideoId, int nextVideoIdSz,
+                                      char *label, int labelSz) {
+    const char *p;
+    char base[KC_ID_MAX];
+    int season = 0, episode = 0, n = 0;
+    size_t len;
+    if (!contentId || !contentId[0] || !videoId || !nextVideoId || nextVideoIdSz <= 0) return 0;
+    nextVideoId[0] = '\0';
+    if (label && labelSz > 0) label[0] = '\0';
+    p = strrchr(videoId, ':');
+    if (!p) return 0;
+    /* expect ...:season:episode */
+    {
+        const char *q = p + 1;
+        const char *mid = NULL;
+        const char *r;
+        for (r = q; *r; r++) if (*r < '0' || *r > '9') return 0;
+        episode = atoi(q);
+        /* find previous ':' */
+        for (r = p - 1; r >= videoId; r--) { if (*r == ':') { mid = r; break; } }
+        if (!mid) return 0;
+        for (r = mid + 1; r < p; r++) if (*r < '0' || *r > '9') return 0;
+        season = atoi(mid + 1);
+        len = (size_t)(mid - videoId);
+        if (len == 0 || len >= sizeof(base)) return 0;
+        memcpy(base, videoId, len); base[len] = '\0';
+        /* base should match contentId (common case) */
+        if (strcmp(base, contentId) != 0) {
+            /* still allow if id starts with contentId */
+            /* fall through */
+        }
+    }
+    if (season <= 0 || episode <= 0) return 0;
+    n = snprintf(nextVideoId, nextVideoIdSz, "%s:%d:%d", base, season, episode + 1);
+    if (n <= 0 || n >= nextVideoIdSz) { nextVideoId[0] = '\0'; return 0; }
+    if (label && labelSz > 0) snprintf(label, labelSz, "Proximo episodio  T%dE%d", season, episode + 1);
+    return 1;
+}
+
+int kc_ui_series_next(const char *contentId, const char *videoId,
+                      char *nextVideoId, int nextVideoIdSz,
+                      char *label, int labelSz) {
+    if (!contentId || !contentId[0] || !videoId || !videoId[0]) return 0;
+    if (strcmp(g_detail.meta.type, "series") == 0 && strcmp(g_detail.meta.id, contentId) == 0 && g_detail.nvideos > 0) {
+        if (kc_next_episode_for(videoId, nextVideoId, nextVideoIdSz, label, labelSz)) return 1;
+    }
+    return kc_guess_next_from_videoid(contentId, videoId, nextVideoId, nextVideoIdSz, label, labelSz);
+}
+
+void kc_ui_open_series_details_by_id(const char *id, const char *name, const char *poster,
+                                     const char *videoId, uint64_t nowUs) {
+    kc_meta_t m;
+    memset(&m, 0, sizeof(m));
+    snprintf(m.type, sizeof(m.type), "series");
+    snprintf(m.id, sizeof(m.id), "%s", id ? id : "");
+    snprintf(m.name, sizeof(m.name), "%s", (name && name[0]) ? name : (id ? id : "Serie"));
+    snprintf(m.poster, sizeof(m.poster), "%s", poster ? poster : "");
+    kc_ui_open_details(&m, nowUs);
+    snprintf(g_pendingVideoId, sizeof(g_pendingVideoId), "%s", videoId ? videoId : "");
+}
+
+void kc_ui_set_next_prompt(const char *seriesId, const char *name, const char *poster,
+                           const char *nextVideoId, const char *label) {
+    g_nextPrompt = (nextVideoId && nextVideoId[0]) ? 1 : 0;
+    snprintf(g_pendingSeriesId, sizeof(g_pendingSeriesId), "%s", seriesId ? seriesId : g_detail.meta.id);
+    snprintf(g_pendingSeriesName, sizeof(g_pendingSeriesName), "%s", name ? name : g_detail.meta.name);
+    snprintf(g_pendingSeriesPoster, sizeof(g_pendingSeriesPoster), "%s", poster ? poster : g_detail.meta.poster);
+    snprintf(g_nextVideoId, sizeof(g_nextVideoId), "%s", nextVideoId ? nextVideoId : "");
+    snprintf(g_nextLabel, sizeof(g_nextLabel), "%s", label ? label : "Proximo episodio");
+}
+
+int kc_ui_has_next_prompt(void) { return g_nextPrompt && g_nextVideoId[0]; }
+
+void kc_ui_clear_next_prompt(void) { g_nextPrompt = 0; g_nextVideoId[0] = '\0'; g_nextLabel[0] = '\0'; }
+
+void kc_ui_next_prompt_draw(Gfx *g) {
+    int w = 760, h = 250;
+    int x = (1920 - w) / 2, y = (1080 - h) / 2;
+    UiHint btns[2];
+    char line[260];
+    if (!kc_ui_has_next_prompt()) return;
+    gfx_round_a(g, 0, 0, 1920, 1080, 0, KC_BG, 140);
+    kc_panel(g, x, y, w, h, 16, KC_CARD);
+    gfx_rect(g, x, y, w, 2, KC_LINE);
+    gfx_rect(g, x, y + h - 2, w, 2, KC_LINE);
+    gfx_rect(g, x, y, 2, h, KC_LINE);
+    gfx_rect(g, x + w - 2, y, 2, h, KC_LINE);
+    gfx_text(g, x + 36, y + 44, "Episodio terminou", 4, KC_TXT);
+    snprintf(line, sizeof(line), "%s", g_nextLabel[0] ? g_nextLabel : "Proximo episodio");
+    kc_clip(line, (int)sizeof(line), w - 72, 2);
+    gfx_text(g, x + 36, y + 104, line, 2, KC_MUT);
+    btns[0].b = UI_CROSS;  btns[0].label = "Proximo episodio";
+    btns[1].b = UI_CIRCLE; btns[1].label = "Fechar";
+    ui_hints(g, x + w / 2, y + 180, btns, 2, 2, KC_MUT, 1);
+}
+
+int kc_ui_next_prompt_input(uint32_t pressed) {
+    if (!kc_ui_has_next_prompt()) return 0;
+    if (pressed & ORBIS_PAD_BUTTON_CROSS) return 1;
+    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) { kc_ui_clear_next_prompt(); return -1; }
+    return 0;
+}
+
+int kc_ui_pending_next(KcAction *act) {
+    if (!act || !kc_ui_has_next_prompt()) return 0;
+    memset(act, 0, sizeof(*act));
+    act->kind = KC_ACT_PLAY_CINEMA;
+    snprintf(act->contentType, sizeof(act->contentType), "series_next");
+    snprintf(act->contentId, sizeof(act->contentId), "%s", g_pendingSeriesId);
+    snprintf(act->contentName, sizeof(act->contentName), "%s", g_pendingSeriesName);
+    snprintf(act->poster, sizeof(act->poster), "%s", g_pendingSeriesPoster);
+    snprintf(act->videoId, sizeof(act->videoId), "%s", g_nextVideoId);
+    snprintf(act->title, sizeof(act->title), "%s", g_nextLabel[0] ? g_nextLabel : "Proximo episodio");
+    return 1;
 }
 
 static void kc_draw_details(Gfx *g, uint64_t nowUs) {
@@ -2277,6 +2465,7 @@ void kc_ui_tick(uint64_t nowUs) {
                     if (g_detail.meta.ngenres == 0 && fb.ngenres > 0) { g_detail.meta.ngenres = fb.ngenres; memcpy(g_detail.meta.genres, fb.genres, sizeof(fb.genres)); }
                     if (g_detail.meta.imdbRating <= 0 && fb.imdbRating > 0) g_detail.meta.imdbRating = fb.imdbRating;
                     kc_build_seasons();
+                    if (g_pendingVideoId[0]) kc_focus_episode(g_pendingVideoId);
                     trace_mark("kc meta videos=%d seasons=%d type=%s addon=%d", g_detail.nvideos, g_nseasons, g_detail.meta.type, rep.addonIdx);
                     if (g_detail.nvideos > 0 || strcmp(g_detail.meta.type, "series") != 0) g_detailErr[0] = '\0';
                     else if (rep.last) snprintf(g_detailErr, sizeof(g_detailErr), "Meta sem lista de episodios (videos=0)");

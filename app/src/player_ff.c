@@ -853,9 +853,12 @@ static int play_open(const char *url, int requestedHeadstart, double resumeSec) 
         // (expired signed link, or a CDN that checks Referer) needs a different
         // fix from a link that is simply dead or a server that is down.
         int hst = g_isLocal ? 0 : (g_isHls ? aseg_last_status() : httpsrc_last_status());
+        int hst2 = g_isLocal ? 0 : httpsrc_last_status();
         http_failure_message(hst, detail, sizeof(detail));
         char why[64] = "";
         if (g_isHls) snprintf(why, sizeof(why), "%s", hls_unsupported_reason());
+        trace_mark("play_open fail stage=open rc=%d hls=%d hst=%d hst2=%d why=%s dbg=%s",
+                   orc, g_isHls, hst, hst2, why[0] ? why : "-", g_sourceErrorDiag);
         player_teardown();
         if (why[0]) {
             // Not a broken link: the stream uses encryption only its own app
@@ -943,6 +946,9 @@ static int play_open(const char *url, int requestedHeadstart, double resumeSec) 
             if (haveSegMsg) player_set_error("source", segMsg);
             else player_set_error("format", "This stream format could not be opened. Try software decode or another source.");
         }
+        trace_mark("play_open fail stage=demux rc=%d hls=%d segSt=%d hst=%d hst2=%d msg=%s",
+                   rc, g_isHls, segSt, g_isHls ? aseg_last_status() : 0, httpsrc_last_status(),
+                   haveSegMsg ? segMsg : "-");
         return -2;
     }
     g_playStage = "probe";

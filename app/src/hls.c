@@ -1260,6 +1260,8 @@ static int hls_open_body(const char *url) {
                           "hls fetch failed rc=%d len=%d st=%d[%s] at=%s %s",
                           g_lastFetchRc, g_lastFetchLen, aseg_last_status(),
                           aseg_last_line(), aseg_bad_stage(), aseg_native_debug());
+                 trace_mark("hls open fetch fail rc=%d len=%d st=%d line=%s hostdbg=%s",
+                            g_lastFetchRc, g_lastFetchLen, aseg_last_status(), aseg_last_line(), g_dbg);
                  { aseg_set_playlist_budget(0); return -1; } }
     if (strstr(body, "#EXTM3U") == NULL) {
         snprintf(g_dbg, sizeof(g_dbg), "not a playlist");
