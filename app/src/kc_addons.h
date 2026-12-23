@@ -37,6 +37,7 @@ typedef struct {
     char type[16];
     char id[64];
     char name[96];
+    char genre[64];
     int hasSearch;
     int hasGenre;
 } kc_catalog_ref_t;

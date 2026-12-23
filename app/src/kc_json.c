@@ -228,7 +228,7 @@ int kc_manifest_parse(const char *json, int len, const char *url, kc_manifest_t 
                     if (cJSON_IsArray(opts)) {
                         const cJSON *o;
                         cJSON_ArrayForEach(o, opts) {
-                            if (x->noptions >= 8) break;
+                            if (x->noptions >= KC_MAX_EXTRA_OPTIONS) break;
                             if (!cJSON_IsString(o) || !o->valuestring) continue;
                             copy_raw(x->options[x->noptions], (int)sizeof x->options[0],
                                      o->valuestring);

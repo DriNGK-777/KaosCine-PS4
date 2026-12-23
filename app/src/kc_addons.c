@@ -710,6 +710,27 @@ int kc_poll_reply(kc_reply_t *out) {
 
 // ---- manifest queries --------------------------------------------------------
 
+static void kc_catalog_ref_push(kc_catalog_ref_t *out, int *n, int max,
+                                int addonIdx, const char *type, const char *id,
+                                const char *name, const char *genre, const kc_catalog_t *cat)
+{
+    kc_catalog_ref_t *r;
+    if (*n >= max) return;
+    r = &out[(*n)++];
+    memset(r, 0, sizeof(*r));
+    r->addonIdx = addonIdx;
+    snprintf(r->type, sizeof(r->type), "%s", type ? type : "");
+    snprintf(r->id, sizeof(r->id), "%s", id ? id : "");
+    snprintf(r->name, sizeof(r->name), "%s", name && name[0] ? name : (id ? id : ""));
+    snprintf(r->genre, sizeof(r->genre), "%s", genre ? genre : "");
+    if (!cat) return;
+    for (int e = 0; e < cat->nextra && e < 4; e++) {
+        if (strcmp(cat->extra[e].name, "search") == 0) r->hasSearch = 1;
+        if (strcmp(cat->extra[e].name, "genre") == 0 && cat->extra[e].noptions > 0)
+            r->hasGenre = 1;
+    }
+}
+
 int kc_catalog_refs(const char *type, kc_catalog_ref_t *out, int max) {
     int n = 0;
     if (!g_ready || !type || !out || max <= 0) return 0;
@@ -718,18 +739,33 @@ int kc_catalog_refs(const char *type, kc_catalog_ref_t *out, int max) {
         if (!g_addons[i].enabled || !g_manOk[i]) continue;
         for (int c = 0; c < g_man[i].ncatalogs && n < max; c++) {
             const kc_catalog_t *cat = &g_man[i].catalogs[c];
-            kc_catalog_ref_t *r;
+            const kc_extra_t *genre = NULL;
             if (strcmp(cat->type, type) != 0) continue;
-            r = &out[n++];
-            memset(r, 0, sizeof(*r));
-            r->addonIdx = i;
-            snprintf(r->type, sizeof(r->type), "%s", cat->type);
-            snprintf(r->id, sizeof(r->id), "%s", cat->id);
-            snprintf(r->name, sizeof(r->name), "%s", cat->name);
-            for (int e = 0; e < cat->nextra && e < 4; e++) {
-                if (strcmp(cat->extra[e].name, "search") == 0) r->hasSearch = 1;
-                if (strcmp(cat->extra[e].name, "genre") == 0 && cat->extra[e].noptions > 0)
-                    r->hasGenre = 1;
+            if (strcmp(type, "tv") == 0) {
+                for (int e = 0; e < cat->nextra && e < 4; e++) {
+                    if (strcmp(cat->extra[e].name, "genre") == 0 && cat->extra[e].noptions > 0) {
+                        genre = &cat->extra[e];
+                        break;
+                    }
+                }
+            }
+            if (genre) {
+                int hasTodos = 0;
+                for (int o = 0; o < genre->noptions; o++) {
+                    const char *g = genre->options[o];
+                    if (g && (!strcmp(g, "Todos") || !strcmp(g, "todos") || !strcmp(g, "All") || !strcmp(g, "all"))) { hasTodos = 1; break; }
+                }
+                if (!hasTodos)
+                    kc_catalog_ref_push(out, &n, max, i, cat->type, cat->id, "Todos os canais", "", cat);
+                for (int o = 0; o < genre->noptions && n < max; o++) {
+                    const char *gname = genre->options[o];
+                    const char *gval = gname;
+                    if (gname && (!strcmp(gname, "Todos") || !strcmp(gname, "todos") || !strcmp(gname, "All") || !strcmp(gname, "all")))
+                        gval = "";
+                    kc_catalog_ref_push(out, &n, max, i, cat->type, cat->id, gname, gval, cat);
+                }
+            } else {
+                kc_catalog_ref_push(out, &n, max, i, cat->type, cat->id, cat->name, "", cat);
             }
         }
     }

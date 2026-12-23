@@ -295,7 +295,7 @@ static struct {
     int tvScroll;
 
     /* Catalog grid (Movies/Series/Live addon catalog) */
-    kc_catalog_ref_t refs[32];
+    kc_catalog_ref_t refs[64];
     int nrefs;
     int refSel;
     int catScroll;  /* TV category list scroll */
@@ -524,8 +524,8 @@ static void kc_load_catalog(uint64_t nowUs) {
     r = &g_c.refs[g_c.refSel];
     g_c.loading = 1;
     g_c.err[0] = '\0';
-    trace_mark("kc catalog load tab=%d ref=%d/%d type=%s id=%s addon=%d", (int)g_c.tab, g_c.refSel, g_c.nrefs, r->type, r->id, r->addonIdx);
-    g_c.catalogBatch = kc_request_catalog(r->addonIdx, r->type, r->id, "", g_c.batch * 100);
+    trace_mark("kc catalog load tab=%d ref=%d/%d type=%s id=%s genre=%s addon=%d", (int)g_c.tab, g_c.refSel, g_c.nrefs, r->type, r->id, r->genre, r->addonIdx);
+    g_c.catalogBatch = kc_request_catalog(r->addonIdx, r->type, r->id, r->genre, g_c.batch * 100);
     if (g_c.catalogBatch <= 0) {
         g_c.loading = 0;
         snprintf(g_c.err, sizeof(g_c.err), "Falha ao pedir catalogo");
@@ -547,7 +547,7 @@ static void kc_tv_select_category(int newSel, uint64_t nowUs) {
 
 static void kc_catalog_enter(KcTab tab, uint64_t nowUs) {
     const char *type = kc_tab_type(tab);
-    g_c.nrefs = kc_catalog_refs(type, g_c.refs, 32);
+    g_c.nrefs = kc_catalog_refs(type, g_c.refs, 64);
     g_c.refSel = 0;
     g_c.batch = 0;
     g_c.loading = 0;
@@ -947,7 +947,7 @@ static void kc_input_catalog(uint32_t pressed, uint64_t nowUs, KcAction *act) {
             kc_tv_select_category((g_c.refSel + 1) % g_c.nrefs, nowUs);
             return;
         }
-        if (g_c.tab != KC_TAB_LIVE && (pressed & ORBIS_PAD_BUTTON_SQUARE)) {
+        if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
             kc_tv_select_category((g_c.refSel + 1) % g_c.nrefs, nowUs);
             return;
         }

@@ -9,7 +9,8 @@
 #define KC_MAX_METAS 200
 #define KC_MAX_VIDEOS 400
 #define KC_MAX_STREAMS 64
-#define KC_MAX_GENRES 8
+#define KC_MAX_GENRES 16
+#define KC_MAX_EXTRA_OPTIONS 48
 #define KC_MAX_RESOURCES 8
 #define KC_MAX_IDPREFIX 8
 #define KC_URL_MAX 512
@@ -37,7 +38,7 @@ typedef struct {
 
 typedef struct {
     char name[24];
-    char options[8][48];
+    char options[KC_MAX_EXTRA_OPTIONS][48];
     int noptions;
     int isRequired;
 } kc_extra_t;
