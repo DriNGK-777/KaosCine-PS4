@@ -125,6 +125,27 @@ static void save_manifest_cache(const char *url, const uint8_t *body, int len) {
 
 // ---- batch and reply queues (caller holds g_mtx) -----------------------------
 
+static int addon_is_private_preset_locked(int idx) {
+    static const char *const priv[] = KC_PRIVATE_ADDONS;
+    int k;
+    if (idx < 0 || idx >= g_n) return 0;
+    for (k = 0; priv[k]; k++) {
+        char base[KC_URL_MAX];
+        if (kc_manifest_base(priv[k], base, (int)sizeof(base)) != 0) continue;
+        if (strcmp(g_addons[idx].base, base) == 0) return 1;
+    }
+    return 0;
+}
+
+int kc_addon_is_private_preset(int idx) {
+    int v = 0;
+    if (!g_ready) return 0;
+    scePthreadMutexLock(&g_mtx);
+    v = addon_is_private_preset_locked(idx);
+    scePthreadMutexUnlock(&g_mtx);
+    return v;
+}
+
 static int addon_ready_locked(int idx) {
     return idx >= 0 && idx < g_n && g_addons[idx].enabled && g_manOk[idx] &&
            g_addons[idx].base[0] != '\0';
@@ -327,6 +348,30 @@ void kc_addons_init(void) {
             snprintf(a->base, sizeof(a->base), "%s", base);
             a->enabled = 1;
             changed = 1;
+        }
+        /* Private build: also seed Cinemeta for catalog/meta (posters, seasons, episodes).
+         * Streams still prefer private preset addon. Public build has no private preset -> no seed. */
+        if (priv[0] != NULL) {
+            static const char *const cinemeta = "https://v3-cinemeta.strem.io/manifest.json";
+            char base[KC_URL_MAX];
+            char manifestUrl[KC_URL_MAX];
+            if (kc_manifest_base(cinemeta, base, (int)sizeof(base)) == 0 &&
+                snprintf(manifestUrl, sizeof(manifestUrl), "%s/manifest.json", base) < (int)sizeof(manifestUrl)) {
+                int found = -1;
+                int i;
+                for (i = 0; i < g_n; i++) {
+                    if (strcmp(g_addons[i].url, manifestUrl) == 0 || strcmp(g_addons[i].base, base) == 0) { found = i; break; }
+                }
+                if (found < 0 && g_n < KC_MAX_ADDONS) {
+                    kc_addon_t *a = &g_addons[g_n++];
+                    memset(a, 0, sizeof(*a));
+                    snprintf(a->url, sizeof(a->url), "%s", manifestUrl);
+                    snprintf(a->base, sizeof(a->base), "%s", base);
+                    snprintf(a->name, sizeof(a->name), "%s", "Cinemeta");
+                    a->enabled = 1;
+                    changed = 1;
+                }
+            }
         }
         if (changed) save_addons_locked();
         scePthreadMutexUnlock(&g_mtx);
@@ -720,12 +765,19 @@ int kc_addons_meta_capable(const char *type, const char *id, int *out, int max) 
 int kc_addons_stream_capable(const char *type, const char *id, int *out, int max) {
     int n = 0;
     int i;
+    int priv[KC_MAX_ADDONS];
+    int other[KC_MAX_ADDONS];
+    int np = 0, no = 0;
     if (!g_ready || !type || !id || !out || max <= 0) return 0;
     scePthreadMutexLock(&g_mtx);
-    for (i = 0; i < g_n && n < max; i++) {
+    for (i = 0; i < g_n; i++) {
         if (!g_addons[i].enabled || !g_manOk[i]) continue;
-        if (kc_manifest_has(&g_man[i], "stream", type, id)) out[n++] = i;
+        if (!kc_manifest_has(&g_man[i], "stream", type, id)) continue;
+        if (addon_is_private_preset_locked(i)) { if (np < KC_MAX_ADDONS) priv[np++] = i; }
+        else { if (no < KC_MAX_ADDONS) other[no++] = i; }
     }
+    for (i = 0; i < np && n < max; i++) out[n++] = priv[i];
+    for (i = 0; i < no && n < max; i++) out[n++] = other[i];
     scePthreadMutexUnlock(&g_mtx);
     return n;
 }

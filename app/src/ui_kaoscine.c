@@ -818,6 +818,11 @@ static void kc_input_catalog(uint32_t pressed, uint64_t nowUs, KcAction *act) {
             g_c.focus = 1;
             g_c.sideSel = (int)g_c.tab;
         }
+        if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) && g_c.batch > 0) {
+            g_c.batch--;
+            kc_grid_reset();
+            kc_load_catalog(nowUs);
+        }
         return;
     }
 
@@ -833,13 +838,37 @@ static void kc_input_catalog(uint32_t pressed, uint64_t nowUs, KcAction *act) {
         return;
     }
     if (pressed & ORBIS_PAD_BUTTON_UP) {
+        if (g_c.row == 0 && g_c.batch > 0) {
+            g_c.batch--;
+            kc_grid_reset();
+            kc_load_catalog(nowUs);
+            return;
+        }
         kc_grid_move(&g_c.col, &g_c.row, 0, -1, KC_GRID_COLS, g_c.nmetas);
         g_c.scrollRow = kc_grid_window(g_c.row, g_c.scrollRow, KC_GRID_ROWS);
         return;
     }
     if (pressed & ORBIS_PAD_BUTTON_DOWN) {
+        {
+            int maxRow = (g_c.nmetas - 1) / KC_GRID_COLS;
+            if (g_c.row >= maxRow && g_c.nmetas >= 100) {
+                g_c.batch++;
+                kc_grid_reset();
+                kc_load_catalog(nowUs);
+                return;
+            }
+        }
         kc_grid_move(&g_c.col, &g_c.row, 0, 1, KC_GRID_COLS, g_c.nmetas);
         g_c.scrollRow = kc_grid_window(g_c.row, g_c.scrollRow, KC_GRID_ROWS);
+        return;
+    }
+    if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+        /* next page */
+        if (g_c.nmetas >= 100) {
+            g_c.batch++;
+            kc_grid_reset();
+            kc_load_catalog(nowUs);
+        }
         return;
     }
     if (pressed & ORBIS_PAD_BUTTON_CROSS) {
@@ -1620,11 +1649,14 @@ static void kc_draw_catalog(Gfx *g, uint64_t nowUs) {
     if (g_c.nrefs > 0 && g_c.refSel >= 0 && g_c.refSel < g_c.nrefs) {
         const kc_catalog_ref_t *r = &g_c.refs[g_c.refSel];
         char cname[80];
+        char page[48];
         snprintf(cname, sizeof(cname), "%s", r->name[0] ? r->name : r->id);
         kc_clip(cname, (int)sizeof(cname), 360, 2);
         kc_panel(g, x, y, 420, 40, 8, KC_CARD);
         gfx_text(g, x + 16, y + 10, cname, 2, KC_TXT);
-        gfx_text(g, x + 440, y + 12, "L2/R2 ou Quadrado troca catalogo", 2, KC_MUT);
+        snprintf(page, sizeof(page), "Pagina %d", g_c.batch + 1);
+        gfx_text(g, x + 440, y + 12, page, 2, KC_ACCENT2);
+        gfx_text(g, x + 560, y + 12, "L2/R2 troca catalogo  |  Triangulo proxima pagina", 2, KC_MUT);
     } else {
         gfx_text(g, x, y + 12, "Catalogo indisponivel", 2, KC_MUT);
     }
@@ -1739,7 +1771,7 @@ static void kc_draw_details(Gfx *g, uint64_t nowUs) {
         if (startS < 0) startS = 0;
         if (startS > g_nseasons - maxShow) startS = g_nseasons - maxShow;
         if (startS < 0) startS = 0;
-        snprintf(seasonHdr, sizeof(seasonHdr), "Temporadas disponiveis (%d)", g_nseasons);
+        snprintf(seasonHdr, sizeof(seasonHdr), "Selecione a temporada (%d disponiveis)", g_nseasons);
         gfx_text(g, rightX, y + 320, seasonHdr, 2, KC_MUT);
         for (i = startS; i < g_nseasons && i < startS + maxShow; i++) {
             char lab[24]; int cw;
@@ -2185,11 +2217,20 @@ void kc_ui_tick(uint64_t nowUs) {
             if (rep.ok && rep.body) {
                 int count = 0;
                 if (kc_catalog_parse((const char *)rep.body, rep.len, g_c.metas, KC_MAX_METAS, &count) == 0) {
+                    if (count == 0 && g_c.batch > 0) {
+                        g_c.batch--;
+                        g_c.catalogBatch = 0;
+                        g_c.err[0] = '\0';
+                        trace_mark("kc catalog empty page back batch=%d", g_c.batch);
+                        if (rep.body) free(rep.body);
+                        kc_load_catalog(nowUs);
+                        continue;
+                    }
                     g_c.nmetas = count;
                     g_c.col = 0; g_c.row = 0; g_c.scrollRow = 0;
                     g_c.err[0] = '\0';
                     if (count == 0) snprintf(g_c.err, sizeof(g_c.err), "Catalogo vazio");
-                    trace_mark("kc catalog ok count=%d tab=%d", count, (int)g_c.tab);
+                    trace_mark("kc catalog ok count=%d tab=%d batch=%d", count, (int)g_c.tab, g_c.batch);
                 } else {
                     g_c.nmetas = 0;
                     snprintf(g_c.err, sizeof(g_c.err), "Falha ao ler catalogo");
