@@ -1693,7 +1693,6 @@ static void kc_focus_episode(const char *videoId) {
     for (i = 0; i < g_nseasons; i++) {
         int eps[KC_MAX_VIDEOS];
         int n = 0, k;
-        int want = g_seasons[i];
         if (g_season != i) {
             int old = g_season;
             g_season = i;
