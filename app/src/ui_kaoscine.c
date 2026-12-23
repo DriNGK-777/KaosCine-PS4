@@ -514,18 +514,6 @@ static void kc_tv_cat_clamp_scroll(void) {
     if (g_c.catScroll < 0) g_c.catScroll = 0;
 }
 
-static void kc_tv_select_category(int newSel, uint64_t nowUs) {
-    if (g_c.nrefs <= 0) return;
-    if (newSel < 0) newSel = 0;
-    if (newSel >= g_c.nrefs) newSel = g_c.nrefs - 1;
-    if (newSel == g_c.refSel && g_c.catalogBatch != 0) return;
-    g_c.refSel = newSel;
-    g_c.batch = 0;
-    kc_grid_reset();
-    kc_tv_cat_clamp_scroll();
-    kc_load_catalog(nowUs);
-}
-
 static void kc_load_catalog(uint64_t nowUs) {
     const kc_catalog_ref_t *r;
     (void)nowUs;
@@ -543,6 +531,18 @@ static void kc_load_catalog(uint64_t nowUs) {
         snprintf(g_c.err, sizeof(g_c.err), "Falha ao pedir catalogo");
         trace_mark("kc catalog load enqueue fail");
     }
+}
+
+static void kc_tv_select_category(int newSel, uint64_t nowUs) {
+    if (g_c.nrefs <= 0) return;
+    if (newSel < 0) newSel = 0;
+    if (newSel >= g_c.nrefs) newSel = g_c.nrefs - 1;
+    if (newSel == g_c.refSel && g_c.catalogBatch != 0) return;
+    g_c.refSel = newSel;
+    g_c.batch = 0;
+    kc_grid_reset();
+    kc_tv_cat_clamp_scroll();
+    kc_load_catalog(nowUs);
 }
 
 static void kc_catalog_enter(KcTab tab, uint64_t nowUs) {
