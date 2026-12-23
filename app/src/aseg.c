@@ -90,7 +90,7 @@ typedef struct {
     uint32_t     addr;
     int          tlsmode;
     int          uaMode;            // 401/403 fallback: cycle UA when addon gave none
-    char         redirect[1400];    // Location resolution scratch, off the small prefetch-thread stacks
+    char         redirect[4096];    // Location resolution scratch, off the small prefetch-thread stacks
     // HTTP keep-alive: live HLS hits the same CDN host for every segment, so reusing
     // the TLS connection (no per-segment handshake) is the difference between fetch
     // at ~realtime (can't build a buffer) and ~2.5x realtime (buffer fills, smooth).
@@ -495,7 +495,7 @@ static int do_request(AsegCh *c, int reuse, int *status, char *loc, int loccap,
     if (c->rangeLen > 0)
         snprintf(range, sizeof(range), "Range: bytes=%lld-%lld\r\n",
                  (long long)c->rangeOff, (long long)(c->rangeOff + c->rangeLen - 1));
-    int n = snprintf(req, sizeof(req),
+    int n = snprintf(req, 6144,
         "GET %s HTTP/1.1\r\n"
         "Host: %s\r\n"
         "%s"
@@ -1113,14 +1113,14 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
 //
 // That is the long-standing zap crash: "HANG stale=36s stage=source-open
 // at=open/load-variant", always on the FIRST tune after a burst, never during it.
-int aseg_last_status(void) { { free(cur); free(locbuf); return g_diagCh->d.lastStatus; } }
-int aseg_bad_reuse(void) { { free(cur); free(locbuf); return g_diagCh->d.badReuse; } }
-int aseg_bad_hop(void) { { free(cur); free(locbuf); return g_diagCh->d.badHop; } }
-const char *aseg_last_line(void) { AsegCh *c = g_diagCh; { free(cur); free(locbuf); return c->d.badLine[0] ? c->d.badLine : c->d.lastLine; } }
-const char *aseg_bad_path(void) { { free(cur); free(locbuf); return g_diagCh->d.badPath; } }
-int aseg_bad_pathlen(void) { { free(cur); free(locbuf); return g_diagCh->d.badPathLen; } }
-const char *aseg_bad_stage(void) { { free(cur); free(locbuf); return g_diagCh->d.badStage; } }
-const char *aseg_native_debug(void) { { free(cur); free(locbuf); return native_http_debug(); } }
+int aseg_last_status(void) { return g_diagCh->d.lastStatus; }
+int aseg_bad_reuse(void) { return g_diagCh->d.badReuse; }
+int aseg_bad_hop(void) { return g_diagCh->d.badHop; }
+const char *aseg_last_line(void) { AsegCh *c = g_diagCh; return c->d.badLine[0] ? c->d.badLine : c->d.lastLine; }
+const char *aseg_bad_path(void) { return g_diagCh->d.badPath; }
+int aseg_bad_pathlen(void) { return g_diagCh->d.badPathLen; }
+const char *aseg_bad_stage(void) { return g_diagCh->d.badStage; }
+const char *aseg_native_debug(void) { return native_http_debug(); }
 
 void aseg_init(void) {
     static const char *names[ASEG_CH_COUNT] = {
