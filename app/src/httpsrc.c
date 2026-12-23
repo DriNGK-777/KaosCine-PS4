@@ -356,7 +356,7 @@ static int request_from_ex(uint64_t pos, int *status, int64_t *total, char *loc,
     // GET is the most compatible start. Real seeks still send Range below.
     const char *xh = urlopt_headers_for(g_host);   // Cookie only within the origin's scope
     /* No forced User-Agent by default; if absent use neutral HLS UA for private CDNs. */
-    const char *ua = strstr(xh, "User-Agent:") ? "" : "User-Agent: Lavf/61.7.100\r\n";
+    const char *ua = strstr(xh, "User-Agent:") ? "" : "User-Agent: StremioShell/4.4.168\r\n";
     int n;
     if (pos == 0) {
         n = snprintf(req, sizeof(req),

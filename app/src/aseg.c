@@ -89,6 +89,7 @@ typedef struct {
     uint16_t     port;
     uint32_t     addr;
     int          tlsmode;
+    int          uaMode;            // 401/403 fallback: cycle UA when addon gave none
     char         redirect[1400];    // Location resolution scratch, off the small prefetch-thread stacks
     // HTTP keep-alive: live HLS hits the same CDN host for every segment, so reusing
     // the TLS connection (no per-segment handshake) is the difference between fetch
@@ -418,10 +419,31 @@ static void native_pin(const char *host) {   // NULL = unpin
 // and the channel's header policy applies (UI: none).
 static int native_fetch(AsegCh *c, const char *url, uint8_t **outBuf, int *outLen, int *status) {
     const char *xh = c->stream ? urlopt_headers_for_url(url) : "";
-    char hb[1600];
+    char hb[1800];
+    const char *ua = "";
+    static const char *ua_modes[] = {
+        "User-Agent: StremioShell/4.4.168\r\n",
+        "User-Agent: Nuvio/1.0.0\r\n",
+        "User-Agent: Stremio\r\n",
+        "User-Agent: okhttp/4.12.0\r\n",
+        ""
+    };
+    int addonUa = (xh && strstr(xh, "User-Agent:") != NULL);
+    if (!addonUa) {
+        if (c->stream) {
+            int uaMode = (c->uaMode >= 0 && c->uaMode <= 4) ? c->uaMode : 0;
+            ua = ua_modes[uaMode];
+        } else {
+            /* Addon API/catalog/meta/stream endpoints may gate by client. */
+            ua = "User-Agent: StremioShell/4.4.168\r\n";
+        }
+    }
     if (c->rangeLen > 0) {
-        snprintf(hb, sizeof(hb), "%sRange: bytes=%lld-%lld\r\n", xh,
+        snprintf(hb, sizeof(hb), "%s%sRange: bytes=%lld-%lld\r\n", xh, ua,
                  (long long)c->rangeOff, (long long)(c->rangeOff + c->rangeLen - 1));
+        xh = hb;
+    } else if (ua[0]) {
+        snprintf(hb, sizeof(hb), "%s%s", xh, ua);
         xh = hb;
     }
     return native_http_fetch((int)(c - g_ch), url, xh, outBuf, outLen, status,
@@ -429,9 +451,6 @@ static int native_fetch(AsegCh *c, const char *url, uint8_t **outBuf, int *outLe
                              c->stream ? 0 : c->maxBytes, &c->abort);
 }
 
-// One request: connect, GET (Connection: close), parse headers. On 3xx returns
-// 1 and copies Location into `loc`. On 2xx returns 0 and leaves the connection
-// positioned at the first body byte, with header-adjacent body bytes in *lead.
 static int do_request(AsegCh *c, int reuse, int *status, char *loc, int loccap,
                       uint8_t *lead, int *leadLen, long *clen, int *chunked) {
     if (!reuse) {
@@ -453,8 +472,21 @@ static int do_request(AsegCh *c, int reuse, int *status, char *loc, int loccap,
     // Cookie/UA to an unrelated list host -- the default User-Agent only.
     const char *xh = opt_headers(c, c->host);
     char range[64] = "";
-    /* Some private CDNs reject unknown/missing UA. Use a neutral HLS player UA. */
-    const char *ua = strstr(xh, "User-Agent:") ? "" : "User-Agent: Lavf/61.7.100\r\n";
+    /* Private addon CDNs may allow only Stremio/Nuvio-like clients.
+     * If addon provided User-Agent, respect it. */
+    static const char *ua_modes[] = {
+        "User-Agent: StremioShell/4.4.168\r\n",
+        "User-Agent: Nuvio/1.0.0\r\n",
+        "User-Agent: Stremio\r\n",
+        "User-Agent: okhttp/4.12.0\r\n",
+        ""
+    };
+    int addonUa = (strstr(xh, "User-Agent:") != NULL);
+    int uaMode = (c->uaMode >= 0 && c->uaMode <= 4) ? c->uaMode : 0;
+    const char *ua;
+    if (addonUa) ua = "";
+    else if (c->stream) ua = ua_modes[uaMode];
+    else ua = "User-Agent: StremioShell/4.4.168\r\n"; /* addon API/catalog */
     if (c->rangeLen > 0)
         snprintf(range, sizeof(range), "Range: bytes=%lld-%lld\r\n",
                  (long long)c->rangeOff, (long long)(c->rangeOff + c->rangeLen - 1));
@@ -816,7 +848,8 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
 
     uint8_t lead[4096]; int leadLen = 0; long clen = -1; int chunked = 0;
     int opened = 0;
-    for (int hop = 0; hop < 5 && !opened; hop++) {
+    /* keep learned uaMode across fetches on this channel */
+    for (int hop = 0; hop < 10 && !opened; hop++) {
         if (c->abort) { conn_close(c); c->kaAlive = 0; return -9; }   // bail between redirect hops on teardown
         if (sceKernelGetProcessTime() - budget0 > c->budgetUs) {
             conn_close(c); c->kaAlive = 0; return -12;               // dead/slow host: fail fast
@@ -899,8 +932,17 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
             c->d.badPathLen = (int)strlen(c->path);
             snprintf(c->d.badPath, sizeof(c->d.badPath), "%s", c->path);
             if (c->stream) g_diagCh = c;
-            trace_mark("aseg http status=%d host=%s tls=%d hop=%d ch=%d reuse=%d stream=%d",
-                       status, c->host, c->tlsmode, hop, (int)(c - g_ch), reuse, c->stream ? 1 : 0);
+            {
+                char bodySnip[48]; int bi = 0;
+                int sn = leadLen; if (sn > 40) sn = 40;
+                for (int _i = 0; _i < sn && bi < 40; _i++) {
+                    unsigned char cc = lead[_i];
+                    bodySnip[bi++] = (cc >= 32 && cc < 127) ? (char)cc : '.';
+                }
+                bodySnip[bi] = 0;
+                trace_mark("aseg http status=%d host=%s tls=%d hop=%d ch=%d reuse=%d stream=%d ua=%d body=%s",
+                           status, c->host, c->tlsmode, hop, (int)(c - g_ch), reuse, c->stream ? 1 : 0, c->uaMode, bodySnip);
+            }
             conn_close(c); c->kaAlive = 0;
             // Retry an HTTPS 401/403 once through the native PS4 HTTP/TLS stack. A
             // successful retry pins only this host to SceHttp; all other origins
@@ -920,9 +962,28 @@ static int aseg_fetch_inner(AsegCh *c, const char *url, uint8_t **outBuf, int *o
                 trace_mark("aseg native retry fail status=%d rc=%d host=%s ch=%d", native_status, native_rc, c->host, (int)(c - g_ch));
                 if (*outBuf) { free(*outBuf); *outBuf = NULL; *outLen = 0; }
             }
+            /* Some private CDNs gate by client UA. If addon supplied no UA,
+             * cycle known player UAs once before giving up. */
+            {
+                int addonUa = (c->stream && strstr(urlopt_headers_for(c->host), "User-Agent:") != NULL);
+                if (!addonUa && c->uaMode < 4) {
+                    c->uaMode++;
+                    trace_mark("aseg ua retry mode=%d host=%s ch=%d st=%d", c->uaMode, c->host, (int)(c - g_ch), status);
+                    conn_close(c); c->kaAlive = 0;
+                    leadLen = 0; clen = -1; chunked = 0;
+                    opened = 0;
+                    hop = -1;
+                    continue;
+                }
+            }
             return -4;
         }
         c->okStatus = status;
+        {
+            int addonUaOk = (c->stream && strstr(urlopt_headers_for(c->host), "User-Agent:") != NULL);
+            if (!addonUaOk && (status == 200 || status == 206) && c->uaMode > 0)
+                trace_mark("aseg ua ok mode=%d host=%s ch=%d", c->uaMode, c->host, (int)(c - g_ch));
+        }
         opened = 1;
     }
     if (!opened) { conn_close(c); c->kaAlive = 0; return -5; }
@@ -1059,7 +1120,7 @@ void aseg_init(void) {
     for (int i = 0; i < ASEG_CH_COUNT; i++) {
         AsegCh *c = &g_ch[i];
         c->stream = (i != ASEG_CH_UI && i != ASEG_CH_BG && i != ASEG_CH_IMG);
-        c->sock = -1; c->port = 80;
+        c->sock = -1; c->port = 80; c->uaMode = 0;
         diag_clear(c);
         scePthreadMutexInit(&c->mtx, NULL, names[i]);
     }

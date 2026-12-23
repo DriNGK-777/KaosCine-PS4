@@ -159,7 +159,7 @@ static int load_api(void) {
     if (g_ssl < 0) goto init_failed;
     g_http = pHttpInit(g_netPool, g_ssl, NHTTP_HTTP_POOL);
     if (g_http < 0) goto init_failed;
-    g_template = pCreateTemplate(g_http, "Lavf/61.7.100", 2, 1);
+    g_template = pCreateTemplate(g_http, "StremioShell/4.4.168", 2, 1);
     if (g_template < 0) goto init_failed;
     pSetSslCallback(g_template, (void *)check_certificate, NULL);
     g_state = 1;
